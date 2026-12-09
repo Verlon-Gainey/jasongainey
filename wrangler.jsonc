@@ -1,6 +1,6 @@
 {
   // Two Workers build from this one repo. The top level is production
-  // (jason.gainey.me); `env.dev` is the dev site on workers.dev.
+  // (jason.gainey.me); `env.dev` is the dev site (dev.jason.gainey.me).
   // If Cloudflare's dashboard offers to "fix" the name mismatch by rewriting
   // the top level to dev-jasongainey, don't take that PR: it would point the
   // production build at the dev Worker.
@@ -21,7 +21,7 @@
     // Deployed with `npx wrangler deploy --env dev`.
     "dev": {
       "name": "dev-jasongainey",
-      "routes": []
+      "routes": [{ "pattern": "dev.jason.gainey.me", "custom_domain": true }]
     }
   }
 }
