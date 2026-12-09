@@ -144,9 +144,13 @@ Deno.serve(async (req) => {
       body: new URLSearchParams({
         amount: String(expected.cents),
         currency: 'usd',
-        ...(body.payment_method_id
-          ? { payment_method: body.payment_method_id, 'payment_method_types[]': 'card' }
-          : { 'automatic_payment_methods[enabled]': 'true' }),
+        // Stripe no longer accepts payment_method_types: methods come from the
+        // Dashboard's payment method settings. The card fields confirm with
+        // confirmCardPayment and have no return page, so methods that redirect
+        // the buyer away are ruled out.
+        'automatic_payment_methods[enabled]': 'true',
+        'automatic_payment_methods[allow_redirects]': 'never',
+        ...(body.payment_method_id ? { payment_method: body.payment_method_id } : {}),
         'metadata[payment_attempt_id]': attemptId,
       }),
       signal: AbortSignal.timeout(30000),
