@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.local
+supabase/.temp/
+*.tsbuildinfo
+
+# Per-project Supabase CLI access token (direnv)
+.envrc
+
+# Personal Claude Code settings
+.claude/settings.local.json
+
+.vscode/
+.wrangler/
+supabase/.branches/

@@ -1,0 +1,7 @@
+# Copy to .envrc (gitignored) and fill in. Loaded by direnv, or by hand:
+#   set -a && . ./.envrc && set +a
+# Supabase CLI personal access token (supabase.com/dashboard/account/tokens).
+export SUPABASE_ACCESS_TOKEN=
+# Project refs, from each project's dashboard URL.
+export SUPABASE_DEV_REF=
+export SUPABASE_PROD_REF=

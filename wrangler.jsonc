@@ -1,0 +1,27 @@
+{
+  // Two Workers build from this one repo. The top level is production
+  // (jason.gainey.me); `env.dev` is the dev site on workers.dev.
+  // If Cloudflare's dashboard offers to "fix" the name mismatch by rewriting
+  // the top level to dev-jasongainey, don't take that PR: it would point the
+  // production build at the dev Worker.
+  //
+  // Which environment gets built is a separate axis: `npm run build`
+  // bakes in .env.production, `npm run build:dev` bakes in .env.dev. The
+  // Worker name below only decides where the built assets land.
+  //
+  // Production deploys with `npx wrangler deploy --env=""`.
+  "name": "jasongainey",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [{ "pattern": "jason.gainey.me", "custom_domain": true }],
+  "env": {
+    // Deployed with `npx wrangler deploy --env dev`.
+    "dev": {
+      "name": "dev-jasongainey",
+      "routes": []
+    }
+  }
+}

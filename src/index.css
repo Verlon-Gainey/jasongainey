@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* The site's look before its Site Settings load (useSiteTheme sets them):
+     accent and background as "r g b" for Tailwind's opacity modifiers. */
+  :root {
+    --color-accent: 192 141 29;
+    --color-background: 0 0 0;
+    --font-display: 'Mohave';
+    --font-body: 'Roboto';
+    --font-headline: 'Cardo';
+  }
+  /* Phones: a larger base size (16px → 19px). Tailwind's text sizes,
+     spacing and widths are all in rem, so every font, menu, button and
+     field grows in proportion; tablets and desktop are unchanged. It also
+     keeps form fields at 16px or more, which stops iPhones zooming in when
+     one is tapped. */
+  @media (max-width: 767px) {
+    html {
+      font-size: 118.75%;
+    }
+  }
+  body {
+    @apply bg-brand-black text-white font-sans;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display font-extrabold;
+  }
+  /* Every text input/textarea/select in the app uses a plain white
+     background (browser default, or explicit bg-white in a few places)
+     with no explicit text color — which meant they silently inherited
+     the global white body text, making anything typed (or prefilled)
+     invisible: white text on a white field. One rule here fixes every
+     instance at once rather than patching ~23 individual className
+     strings across the app. */
+  input, textarea, select {
+    @apply text-black bg-white;
+  }
+}

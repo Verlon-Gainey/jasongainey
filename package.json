@@ -1,0 +1,46 @@
+{
+  "name": "jasongainey",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "build:dev": "tsc -b && vite build --mode dev",
+    "seed:dev": "bash scripts/seed.sh dev",
+    "seed:prod": "bash scripts/seed.sh production",
+    "seed:build": "bash scripts/seed.sh --dry-run",
+    "check:functions": "bash scripts/check-functions.sh",
+    "media:local": "bash scripts/upload-media.sh local",
+    "media:dev": "bash scripts/upload-media.sh dev",
+    "media:prod": "bash scripts/upload-media.sh production",
+    "deploy": "npm run build && npx wrangler deploy --env=\"\"",
+    "deploy:dev": "npm run build:dev && npx wrangler deploy --env dev"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0",
+    "signature_pad": "^4.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.19",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.12.0",
+    "postcss": "^8.4.39",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^5.5.3",
+    "typescript-eslint": "^8.70.1",
+    "vite": "^6.0.0"
+  }
+}
