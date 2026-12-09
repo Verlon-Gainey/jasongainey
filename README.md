@@ -16,7 +16,7 @@ changing anything, and `docs/platform-notes.md` for how the platform works.
 | `supabase/migrations/` | The schema. Immutable once applied; new ones via `npx supabase migration new <name>` |
 | `supabase/functions/` | Edge Functions (checkout, payments, admin APIs) |
 | `supabase/seeds/` | The business data: organization, catalog, painter, pages. See its README |
-| `wrangler.jsonc` | The Workers: `jasongainey` (jason.gainey.me) and `dev-jasongainey` |
+| `wrangler.jsonc` | The Workers: `jasongainey` (jason.gainey.me) and `dev-jasongainey` (dev.jason.gainey.me) |
 
 ## Run it locally
 
@@ -69,8 +69,8 @@ npm run dev
    | `jasongainey` | `main` | `npm run build` | `npx wrangler deploy --env=""` |
    | `dev-jasongainey` | `dev` | `npm run build:dev` | `npx wrangler deploy --env dev` |
 
-   `wrangler.jsonc` attaches jason.gainey.me to production as a custom
-   domain. gainey.me must be a zone on the same Cloudflare account.
+   `wrangler.jsonc` attaches jason.gainey.me (production) and dev.jason.gainey.me (dev) as custom
+   domains. gainey.me must be a zone on the same Cloudflare account.
 8. **First admin.** Sign up on the site, then in the SQL editor:
    `update profiles set role = 'admin' where id = (select id from auth.users where email = '…');`
 9. **Payments.** Admin → Payment Methods: enter the Stripe keys and turn
