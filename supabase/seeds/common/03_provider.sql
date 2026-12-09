@@ -5,7 +5,7 @@
 -- painter record on dirtcraftmtb dev).
 insert into providers (id, organization_id, name, email, timezone, slug, active, is_org_admin)
 values ('e1d0a50e-3f2c-4b7a-8d19-6c5e4f3a2b10', 'e1d0e51a-7c3b-4d2a-9f6e-2b8c4a1d5e70',
-        'Jason Gainey', 'jason@dirtcraftmtb.com', 'America/Los_Angeles', 'jason-gainey', true, true)
+        'Jason Gainey', 'jasonegainey@gmail.com', 'America/Los_Angeles', 'jason-gainey', true, true)
 on conflict (id) do nothing;
 
 insert into provider_positions (provider_id, provider_type_id) values
