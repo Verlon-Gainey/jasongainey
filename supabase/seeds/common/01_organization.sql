@@ -9,26 +9,25 @@
 -- Its details are in the insert, not only the update below: creating the
 -- organization writes its policies from the page templates, filled in with
 -- its name, legal name, email and address as they stand at that moment.
---
--- TODO: contact_email is still empty (it was on dev too). Set it on the
--- Organization Profile page, or here before production is first seeded.
-insert into organizations (id, name, timezone, billing_name, billing_address_lines)
+insert into organizations (id, name, timezone, contact_email, billing_name, billing_address_lines)
 values ('e1d0e51a-7c3b-4d2a-9f6e-2b8c4a1d5e70', 'Jason Gainey', 'America/Los_Angeles',
-        'Jason Gainey', array['2539 Aztec Dr NW # B', 'Olympia, WA 98502'])
+        'jasonegainey@gmail.com', 'Jason Gainey', array['2539 Aztec Dr NW # B', 'Olympia, WA 98502'])
 on conflict (id) do nothing;
 
 update organizations
-   set email_signoff = coalesce(email_signoff, E'Best regards,\nJason')
+   set contact_email = coalesce(contact_email, 'jasonegainey@gmail.com'),
+       email_signoff = coalesce(email_signoff, E'Best regards,\nJason')
  where id = 'e1d0e51a-7c3b-4d2a-9f6e-2b8c4a1d5e70';
 
 -- The site itself. Only empty / default fields are filled, so re-running
 -- never undoes what an admin set on the Site Settings page.
--- TODO: email_from_address needs a sending domain verified with the email
--- provider before it is set.
+-- Email is sent from jason@gainey.me: gainey.me must be verified as a sending
+-- domain with the email provider (Resend) before it will deliver.
 update site_settings
    set site_name = case when site_name = 'New site' then 'Jason Gainey' else site_name end,
        default_timezone = case when default_timezone = 'UTC' then 'America/Los_Angeles' else default_timezone end,
-       email_from_name = coalesce(email_from_name, 'Jason Gainey');
+       email_from_name = coalesce(email_from_name, 'Jason Gainey'),
+       email_from_address = coalesce(email_from_address, 'jason@gainey.me');
 
 -- Payment methods: check on (as on dev), Stripe off until its keys are
 -- entered on the Payment Methods page.
