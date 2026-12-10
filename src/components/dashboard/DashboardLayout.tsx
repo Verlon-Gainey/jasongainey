@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../lib/authContext';
 import { dashboardSections, isLinkActive } from '../../lib/dashboardNav';
-import { useDashboardOfferings } from '../../lib/dashboardOfferings';
+import { useStaffOfferings } from '../../lib/dashboardOfferings';
 import { LogoutButton } from '../auth/LogoutButton';
 
 // The Admin, Coach and customer dashboards' frame: a sidebar menu for the signed-in
@@ -11,11 +11,10 @@ import { LogoutButton } from '../auth/LogoutButton';
 // their outer spacing is reset here so they sit neatly beside the sidebar.
 // Until the signed-in role is known this renders the page alone.
 export default function DashboardLayout() {
-  const { role, user, isOrgAdmin, coachId, providerRecords, switchProviderRecord } = useAuth();
+  const { role, user, isOrgAdmin, providerRecords, switchProviderRecord } = useAuth();
   // Lesson-only links (Calendar, Scheduling, Packages…) only when lessons are
   // offered: across the site for an admin, in their organization for a provider.
-  const staff = role === 'admin' || role === 'provider';
-  const offerings = useDashboardOfferings(staff && user ? `${user.id}:${coachId ?? ''}` : null);
+  const offerings = useStaffOfferings();
   const [switchError, setSwitchError] = useState<string>();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);

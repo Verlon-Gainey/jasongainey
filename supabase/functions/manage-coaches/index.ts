@@ -33,7 +33,7 @@
 // the first type's address is the canonical one. slug is left blank, the
 // database makes one from the name (migration 20261205134510).
 //
-// Invites: the coach's email gets a sign-in link sent through Resend (so it
+// Invites: the coach's email gets a sign-in link sent over SMTP (so it
 // matches the site's other emails and shows in the audit log), and the
 // account is linked to the coach record straight away. Someone with no
 // account yet gets a Supabase invite link and lands on "set your password";

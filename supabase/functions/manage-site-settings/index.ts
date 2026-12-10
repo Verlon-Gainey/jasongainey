@@ -7,13 +7,12 @@
 //
 // POST actions:
 //   get   — the settings, the platforms a social link may be for, and whether
-//           the sender's domain is verified with Resend
+//           the mail service will take the sender (checkSender)
 //   save  — { site_name, email_from_name, email_from_address, social_links,
 //           default_timezone, and the look: header_logo_path,
 //           footer_logo_path, favicon_path, footer_text, credit_line, sponsors_title, trademark_notice,
 //           accent_color, background_color, display_font, body_font,
-//           headline_font }. A sender address whose domain Resend has not
-//           verified is refused: every email would bounce off Resend.
+//           headline_font }.
 //
 // Each save that changes something is recorded in the admin audit log.
 
@@ -23,6 +22,7 @@ import { getStaffAccess } from '../_shared/staffAccess.ts';
 import { ConfigChange, getActorProfile, recordAuditEvent } from '../_shared/audit.ts';
 import { EMAIL_PATTERN } from '../_shared/emailAddress.ts';
 import { getSiteSettings, SocialLink } from '../_shared/siteSettings.ts';
+import { SMTP_NOT_SET_UP, smtpSettings, smtpTransport } from '../_shared/email.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -71,36 +71,26 @@ function validTimezone(timezone: string) {
 }
 
 type SenderCheck =
-  | { status: 'verified' }
-  | { status: 'unverified'; message: string }
-  // The key can send but not list domains (a "sending access" key), or Resend
-  // didn't answer: nothing is known either way.
+  | { status: 'verified'; message: string }
+  // SMTP isn't set up, or the server wouldn't take the login.
   | { status: 'unknown'; message: string };
 
-// Whether Resend will send from this address: its domain has to be one of the
-// account's verified domains.
-async function checkSender(address: string): Promise<SenderCheck> {
-  const domain = address.split('@').pop()!.toLowerCase();
+// Whether email can go out from this address: that the SMTP server accepts the
+// login. Which From addresses that login may use is up to the server, so that
+// part is said, not checked.
+async function checkSender(): Promise<SenderCheck> {
+  const smtp = smtpSettings();
+  if (!smtp) return { status: 'unknown', message: `${SMTP_NOT_SET_UP} No email can be sent until it is.` };
   try {
-    const response = await fetch('https://api.resend.com/domains', {
-      headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY') ?? ''}` },
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return {
-        status: 'unknown',
-        message: `Resend wouldn't list its domains (${body.message ?? `HTTP ${response.status}`}), so ${domain} couldn't be checked. ` +
-          'Send a test email to be sure.',
-      };
-    }
-    const match = ((body.data ?? []) as { name: string; status: string }[]).find((d) => d.name.toLowerCase() === domain);
-    if (!match) return { status: 'unverified', message: `${domain} isn't a domain in the Resend account. Add and verify it in Resend first.` };
-    if (match.status !== 'verified') {
-      return { status: 'unverified', message: `${domain} is in Resend but not verified yet (${match.status}). Finish its DNS records first.` };
-    }
-    return { status: 'verified' };
+    await smtpTransport(smtp).verify();
+    return {
+      status: 'verified',
+      message:
+        `Email is sent through ${smtp.host} as ${smtp.user}. The sender has to be ${smtp.user} or an address ` +
+        'that mailbox may send as (in Gmail, its "Send mail as" addresses), or the server puts its own address in its place.',
+    };
   } catch (e) {
-    return { status: 'unknown', message: `Couldn't reach Resend to check ${domain}: ${(e as Error).message}` };
+    return { status: 'unknown', message: `Couldn't sign in to ${smtp.host} as ${smtp.user}: ${(e as Error).message}` };
   }
 }
 
@@ -137,7 +127,7 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === 'get') {
-    const sender = current.email_from_address ? await checkSender(current.email_from_address) : null;
+    const sender = current.email_from_address ? await checkSender() : null;
     return jsonSuccess({ settings: current, platforms: PLATFORMS, fonts: FONTS, sender });
   }
 
@@ -168,12 +158,10 @@ Deno.serve(async (req) => {
   const font = (value: unknown, fallback: string) => (FONTS.includes(String(value)) ? String(value) : fallback);
 
   // Only a changed address is checked: re-saving the name shouldn't fail
-  // because Resend is briefly unreachable.
+  // because the mail server is briefly unreachable.
+  // Said, not enforced: a sender saved before SMTP is set up is still wanted.
   let sender: SenderCheck | null = null;
-  if (fromAddress && fromAddress !== current.email_from_address) {
-    sender = await checkSender(fromAddress);
-    if (sender.status === 'unverified') return jsonError(sender.message, 400);
-  }
+  if (fromAddress && fromAddress !== current.email_from_address) sender = await checkSender();
 
   const next = {
     site_name: siteName,

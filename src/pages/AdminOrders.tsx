@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useStaffOfferings } from '../lib/dashboardOfferings';
 import { supabase } from '../lib/supabaseClient';
 import { Button } from '../components/ui/button';
 import MonthCalendar from '../components/MonthCalendar';
@@ -219,6 +220,14 @@ export default function AdminOrders() {
   const [organizationId, setOrganizationId] = useState('');
   const [openPanel, setOpenPanel] = useState<{ orderId: string; kind: PanelKind }>();
   const [notice, setNotice] = useState<string>();
+  // Upcoming and Past file an order by its lesson or event. Where nothing is
+  // scheduled (only services that are bought, like a painted helmet) every
+  // order would be "past", so there is no such choice: all orders show,
+  // newest first. Unknown yet: as if scheduled, the usual view.
+  const offerings = useStaffOfferings(organizationId);
+  const scheduling = offerings ? offerings.lessons || offerings.events : true;
+  const lessons = offerings?.lessons ?? true;
+  const shownView: View = scheduling || view === 'cancelled' ? view : 'all';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -254,9 +263,9 @@ export default function AdminOrders() {
     return orders
       .filter((order) => {
         const time = new Date(orderTime(order)).getTime();
-        if (view === 'cancelled' && order.status !== 'cancelled') return false;
-        if (view === 'upcoming' && (order.status === 'cancelled' || time < now)) return false;
-        if (view === 'past' && (order.status === 'cancelled' || time >= now)) return false;
+        if (shownView === 'cancelled' && order.status !== 'cancelled') return false;
+        if (shownView === 'upcoming' && (order.status === 'cancelled' || time < now)) return false;
+        if (shownView === 'past' && (order.status === 'cancelled' || time >= now)) return false;
         if (organizationId && !organizationsOf(order).has(organizationId)) return false;
         if (!term) return true;
         if (exactOrderNumber !== null) return order.order_number === exactOrderNumber;
@@ -274,9 +283,9 @@ export default function AdminOrders() {
       })
       .sort((a, b) => {
         const diff = new Date(orderTime(a)).getTime() - new Date(orderTime(b)).getTime();
-        return view === 'upcoming' ? diff : -diff;
+        return shownView === 'upcoming' ? diff : -diff;
       });
-  }, [orders, view, search, organizationId]);
+  }, [orders, shownView, search, organizationId]);
 
   function finished(message: string) {
     setOpenPanel(undefined);
@@ -288,24 +297,37 @@ export default function AdminOrders() {
     <div className="max-w-5xl mx-auto px-6 py-16">
       <div className="flex items-center justify-between mb-2">
         <h1 className="text-xl font-semibold">Orders</h1>
-        <Link to="/invoices/new" className="text-sm text-brand-gold hover:underline">
-          New invoice
-        </Link>
+        {lessons && (
+          <Link to="/invoices/new" className="text-sm text-brand-gold hover:underline">
+            New invoice
+          </Link>
+        )}
       </div>
       <p className="text-sm text-gray-400 mb-6">
-        {role === 'admin' ? "Every organization's orders." : "Your organization's orders."} Rescheduling uses the same
-        available times customers see. The customer is emailed about every change. Mark a check order paid here when its
-        check arrives, or an invoice when the customer pays it by check. Link calendar events to make events you put on
-        your calendar by hand show a session's details. A forms badge with an amber stripe
-        and <span className="text-amber-300 font-bold">*</span> means a rider declined media use.
+        {role === 'admin' ? "Every organization's orders." : "Your organization's orders."}
+        {lessons && ' Rescheduling uses the same available times customers see.'} The customer is emailed about every
+        change. Mark a check order paid here when its check arrives, or an invoice when the customer pays it by check.
+        {lessons && (
+          <>
+            {' '}
+            Link calendar events to make events you put on your calendar by hand show a session's details.
+          </>
+        )}
+        {scheduling && (
+          <>
+            {' '}
+            A forms badge with an amber stripe and <span className="text-amber-300 font-bold">*</span> means a rider
+            declined media use.
+          </>
+        )}
       </p>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <label className="text-sm flex items-center gap-2">
           <span className="text-gray-400">Show</span>
-          <select className="border rounded px-3 py-2" value={view} onChange={(e) => setView(e.target.value as View)}>
-            <option value="upcoming">Upcoming</option>
-            <option value="past">Past</option>
+          <select className="border rounded px-3 py-2" value={shownView} onChange={(e) => setView(e.target.value as View)}>
+            {scheduling && <option value="upcoming">Upcoming</option>}
+            {scheduling && <option value="past">Past</option>}
             <option value="cancelled">Cancelled</option>
             <option value="all">All</option>
           </select>
@@ -326,7 +348,7 @@ export default function AdminOrders() {
         <input
           type="search"
           className="border rounded px-3 py-2 min-w-0 flex-1 basis-56"
-          placeholder="Search order #, customer or rider"
+          placeholder={scheduling ? 'Search order #, customer or rider' : 'Search order # or customer'}
           aria-label="Search orders"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

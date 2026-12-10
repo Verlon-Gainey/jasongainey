@@ -49,11 +49,15 @@ npm run dev
 4. **Edge Functions.** `npx supabase functions deploy --project-ref <ref>`
    for each project, then set the secrets for each:
    ```bash
-   npx supabase secrets set --project-ref <ref> SITE_URL=https://jason.gainey.me RESEND_API_KEY=…
+   npx supabase secrets set --project-ref <ref> SITE_URL=https://jason.gainey.me \
+     SMTP_USER=… SMTP_PASS=…
    ```
-   `SITE_URL` is required. The others are for optional features: email
-   (`RESEND_API_KEY`), Google Calendar (`GOOGLE_*`), QuickBooks (`QBO_*`) and
-   card BIN lookup (`NEUTRINO_*`).
+   `SITE_URL` is required. The others are for optional features: email over
+   SMTP (`SMTP_USER` and an app password in `SMTP_PASS`; `SMTP_HOST` if it
+   isn't smtp.gmail.com, and `SMTP_PORT` if it isn't 465 — Edge Functions
+   can't connect out on 25 or 587), Google Calendar (`GOOGLE_*`), QuickBooks
+   (`QBO_*`) and card BIN lookup (`NEUTRINO_*`).
+   The Site Settings sender has to be an address the SMTP login may send as.
 5. **Frontend config.** Put each project's URL and publishable key in
    `.env.production` and `.env.dev` (publishable keys are public, so these
    are committed; Cloudflare builds read them).
