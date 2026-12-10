@@ -1,9 +1,10 @@
-import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { getCart, clearCart, resumeBookingState, cartHasItem } from '../lib/bookingCart';
 import BookingWizard, { WizardStepKey } from '../components/BookingWizard';
 import { getFunctionErrorMessage } from '../lib/functionError';
+import { addressOf } from '../lib/emailAddress';
 import { formatMoney, useCartDetails } from '../lib/bookingDetails';
 import RestrictedNotice from '../components/RestrictedNotice';
 import { COUNTRIES, US_STATES } from '../lib/addressOptions';
@@ -118,6 +119,17 @@ export default function Checkout() {
       email: cart.buyer?.email ?? '',
     };
   });
+  const isService = cart.item?.kind === 'service';
+  // Who's buying. A lesson's buyer was entered on Your Information; a service
+  // that isn't scheduled skips that step, so its buyer is the billing name,
+  // email and phone entered here.
+  const billingName = `${billing.first_name.trim()} ${billing.last_name.trim()}`.trim();
+  const billingEmail = addressOf(billing.email);
+  const billingPhone = billing.phone.trim();
+  const buyer = useMemo(
+    () => (isService ? { name: billingName, email: billingEmail, phone: billingPhone } : cart.buyer),
+    [isService, billingName, billingEmail, billingPhone, cart.buyer],
+  );
   const [notes, setNotes] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
@@ -197,29 +209,45 @@ export default function Checkout() {
   // Check payment is only offered when an org admin enabled it for this
   // lesson, this package or this buyer (migration 0033). The checkout
   // function re-checks it server-side.
+  // For a service the buyer is still being typed in, so ask once they pause.
   useEffect(() => {
     const item = cart.item;
-    if (!item || !cart.buyer) return;
-    const request =
-      item.kind === 'package'
-        ? supabase.rpc('check_payment_allowed_for_package', {
-            p_package_id: item.package_id,
-            p_buyer_name: cart.buyer.name,
-            p_buyer_email: cart.buyer.email,
-          })
-        : supabase.rpc('check_payment_allowed', {
-            p_service_id: item.service_id,
-            p_buyer_name: cart.buyer.name,
-            p_buyer_email: cart.buyer.email,
-            p_provider_id: item.kind === 'service' ? item.provider_id : cart.sessions[0]?.provider_id,
-          });
-    request.then(({ data }) => setCheckAllowed(data === true));
-  }, [cart]);
+    if (!item || !buyer) return;
+    let current = true;
+    const timer = setTimeout(
+      () => {
+        const request =
+          item.kind === 'package'
+            ? supabase.rpc('check_payment_allowed_for_package', {
+                p_package_id: item.package_id,
+                p_buyer_name: buyer.name,
+                p_buyer_email: buyer.email,
+              })
+            : supabase.rpc('check_payment_allowed', {
+                p_service_id: item.service_id,
+                p_buyer_name: buyer.name,
+                p_buyer_email: buyer.email,
+                p_provider_id: item.kind === 'service' ? item.provider_id : cart.sessions[0]?.provider_id,
+              });
+        request.then(({ data }) => {
+          if (current) setCheckAllowed(data === true);
+        });
+      },
+      isService ? 400 : 0,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [cart, buyer, isService]);
 
   // With no card processor turned on, check payment (when offered) is the
   // only choice.
   useEffect(() => {
     if (payments && !payments.card && checkAllowed) setPaymentMethod('check');
+    // A service's buyer is typed in here, so check payment can stop being
+    // allowed after it was chosen: fall back to the card.
+    if (payments?.card && !checkAllowed) setPaymentMethod((method) => (method === 'check' ? 'card' : method));
   }, [payments, checkAllowed]);
 
   // A validation message from a previous "Place order" attempt goes stale
@@ -239,7 +267,7 @@ export default function Checkout() {
     let current = true;
     supabase.functions
       .invoke('checkout', {
-        body: { action: 'fees', item: cart.item, sessions: sessionsForServer(), buyer: cart.buyer, coupon_code: coupon?.code },
+        body: { action: 'fees', item: cart.item, sessions: sessionsForServer(), buyer, coupon_code: coupon?.code },
       })
       .then(({ data }) => {
         if (current) setFees(data ? (data as CartFees) : { fees: [], card_fees: [] });
@@ -247,7 +275,8 @@ export default function Checkout() {
     return () => {
       current = false;
     };
-    // sessionsForServer reads the cart, which doesn't change on this page.
+    // sessionsForServer reads the cart, which doesn't change on this page; the
+    // buyer only matters to a coupon, so it's read as it was when that changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cart, coupon?.code]);
 
@@ -271,7 +300,7 @@ export default function Checkout() {
     setCouponError(undefined);
     try {
       const { data, error: quoteError } = await supabase.functions.invoke('checkout', {
-        body: { action: 'quote', item: cart.item, sessions: sessionsForServer(), buyer: cart.buyer, coupon_code: code },
+        body: { action: 'quote', item: cart.item, sessions: sessionsForServer(), buyer, coupon_code: code },
       });
       if (quoteError) throw quoteError;
       setCoupon(data as AppliedCoupon);
@@ -290,6 +319,17 @@ export default function Checkout() {
       // State options differ per country, so a country change clears it.
       ...(field === 'country' ? { state: '' } : {}),
     }));
+  }
+
+  // What the confirmation page needs to say: how it was paid, and what kind
+  // of order it was.
+  function confirmationQuery(payment?: 'check') {
+    const params = new URLSearchParams();
+    if (payment) params.set('payment', payment);
+    if (cart.item?.kind === 'package') params.set('package', '1');
+    if (cart.item?.kind === 'service') params.set('service', '1');
+    const query = params.toString();
+    return query ? `?${query}` : '';
   }
 
   async function handlePlaceOrder(e: FormEvent) {
@@ -327,7 +367,7 @@ export default function Checkout() {
           action: 'create',
           item: cart.item,
           sessions: sessionsForServer(),
-          buyer: cart.buyer,
+          buyer,
           billing: b,
           notes: notes.trim() || undefined,
           accepted_documents: agreePages.map((p) => p.form_version_id),
@@ -341,13 +381,13 @@ export default function Checkout() {
       // The coupon covered all of it: the order is paid and booked already.
       if (held.paid) {
         clearCart();
-        navigate(`/confirmation/${held.order_id}${cart.item?.kind === 'package' ? '?package=1' : ''}`);
+        navigate(`/confirmation/${held.order_id}${confirmationQuery()}`);
         return;
       }
 
       if (provider === 'check') {
         clearCart();
-        navigate(`/confirmation/${held.order_id}?payment=check${cart.item?.kind === 'package' ? '&package=1' : ''}`);
+        navigate(`/confirmation/${held.order_id}${confirmationQuery('check')}`);
         return;
       }
 
@@ -425,7 +465,7 @@ export default function Checkout() {
       if (confirmError) throw confirmError;
 
       clearCart();
-      navigate(`/confirmation/${heldOrderId}${cart.item?.kind === 'package' ? '?package=1' : ''}`);
+      navigate(`/confirmation/${heldOrderId}${confirmationQuery()}`);
     } catch (err: unknown) {
       // The card wasn't charged, or the charge was reversed by the server:
       // let the held times go so someone else can book them.
@@ -433,7 +473,7 @@ export default function Checkout() {
         await supabase.functions.invoke('checkout', { body: { action: 'abandon', order_id: heldOrderId } });
       }
       setError(
-        await getFunctionErrorMessage(err, paymentMethod === 'check' ? 'Booking failed' : 'Payment failed'),
+        await getFunctionErrorMessage(err, paymentMethod === 'check' ? (isService ? 'Order failed' : 'Booking failed') : 'Payment failed'),
       );
     } finally {
       setSubmitting(false);
@@ -454,7 +494,6 @@ export default function Checkout() {
   const price = subtotalCents !== undefined ? formatMoney(subtotalCents) : '—';
   const total = totalCents !== undefined ? formatMoney(totalCents) : '—';
   const riders = cart.riders.filter((r) => r.name);
-  const isService = cart.item?.kind === 'service';
   const isUS = billing.country === 'US';
   const card = payments?.card ?? null;
   const cardTestMode = !!card?.testMode;

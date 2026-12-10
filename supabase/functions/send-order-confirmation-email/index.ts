@@ -1,10 +1,14 @@
 // send-order-confirmation-email
 //
 // Replaces: WooCommerce's "Thank you for your order" customer email.
-// Sent to the purchaser once an order is created — by create-booking for
-// lessons and register-event for events — with the order number, what was
-// bought, totals, payment method, billing address, riders, and (for
-// lessons) a link to manage rider info.
+// Sent to the purchaser once an order is created — by checkout for lessons,
+// packages and purchases, and register-event for events — with the order
+// number, what was bought, totals, payment method, billing address, riders,
+// and (for lessons) a link to manage rider info.
+//
+// A purchase of a service that isn't scheduled (a Custom Painted Helmet) has
+// nothing booked and no riders: it reads as a purchase receipt, with no rider
+// section and no "see you at your lesson".
 //
 // Goes to the email entered at checkout (billing email), falling back to
 // the buyer's email. The send is recorded in the admin audit log.
@@ -105,7 +109,18 @@ function buildEmail(data: {
 }) {
   const GOLD = data.accent;
   const siteHost = new URL(data.siteUrl).host;
-  const visitNoun = data.items.some((i) => i.isLesson) ? 'lesson' : 'event';
+  // Something to turn up to, or only a purchase.
+  const visitNoun = data.items.some((i) => i.isLesson)
+    ? 'lesson'
+    : data.items.some((i) => i.productTitle === 'Event')
+      ? 'event'
+      : null;
+  const thanks =
+    `Thank you for choosing ${data.brandName}! We have received your order #${data.orderNumber}. ` +
+    (visitNoun
+      ? `We look forward to seeing you at your ${visitNoun}.`
+      : "We'll be in touch about the next steps.");
+  const showRiders = data.riders.length > 0;
 
   const itemRows = data.items
     .map((item) => {
@@ -158,7 +173,7 @@ function buildEmail(data: {
 <tr><td style="background:${GOLD};padding:36px 48px;color:#ffffff;font-size:30px;line-height:1.2;">Thank you for your order</td></tr>
 <tr><td style="padding:40px 48px;font-size:14px;line-height:1.5;">
 <p style="margin:0 0 16px;">Hi ${escapeHtml(data.firstName)},</p>
-<p style="margin:0 0 32px;font-weight:bold;">Thank you for choosing ${escapeHtml(data.brandName)}! We have received your order #${data.orderNumber}. We look forward to seeing you at your ${visitNoun}.</p>
+<p style="margin:0 0 32px;font-weight:bold;">${escapeHtml(thanks)}</p>
 <h2 style="margin:0 0 12px;color:${GOLD};font-size:18px;font-weight:normal;">[Order #${data.orderNumber}] (${escapeHtml(data.orderDate)})</h2>
 <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid ${BORDER};font-size:14px;margin:0 0 32px;">
 <thead><tr><th ${cell('font-weight:bold;')}>Product</th><th ${cell('font-weight:bold;')}>Quantity</th><th ${cell('font-weight:bold;')}>Price</th></tr></thead>
@@ -175,13 +190,17 @@ ${totalsRow('Payment method:', data.paymentMethod)}
 </table>
 <h2 style="margin:0 0 12px;color:${GOLD};font-size:20px;font-weight:bold;">Billing Address</h2>
 <address style="font-style:italic;border:1px solid ${BORDER};padding:12px;margin:0 0 32px;color:${TEXT_COLOR};">${billingHtml}</address>
-<h2 style="margin:0 0 12px;color:${TEXT_COLOR};font-size:20px;font-weight:bold;">Rider Information</h2>
+${
+  showRiders
+    ? `<h2 style="margin:0 0 12px;color:${TEXT_COLOR};font-size:20px;font-weight:bold;">Rider Information</h2>
 <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid ${BORDER};font-size:14px;margin:0 0 16px;">
 <thead><tr><th ${cell('font-weight:bold;')}>#</th><th ${cell('font-weight:bold;')}>Name</th><th ${cell('font-weight:bold;')}>Email</th><th ${cell('font-weight:bold;')}>Phone</th></tr></thead>
 <tbody>
 ${riderRows}
 </tbody>
-</table>
+</table>`
+    : ''
+}
 ${
   data.manageRidersUrl
     ? `<p style="margin:0 0 8px;">You can use the following link to add or update rider information:</p>
@@ -201,7 +220,7 @@ ${
     '',
     `Hi ${data.firstName},`,
     '',
-    `Thank you for choosing ${data.brandName}! We have received your order #${data.orderNumber}. We look forward to seeing you at your ${visitNoun}.`,
+    thanks,
     '',
     `[Order #${data.orderNumber}] (${data.orderDate})`,
     '',
@@ -227,9 +246,13 @@ ${
     ...(data.billingPhone ? [data.billingPhone] : []),
     ...(data.billingEmail ? [data.billingEmail] : []),
     '',
-    'Rider Information',
-    ...data.riders.map((r, i) => `${i + 1}. ${[r.name, r.email, r.phone].filter(Boolean).join(' | ')}`),
-    '',
+    ...(showRiders
+      ? [
+          'Rider Information',
+          ...data.riders.map((r, i) => `${i + 1}. ${[r.name, r.email, r.phone].filter(Boolean).join(' | ')}`),
+          '',
+        ]
+      : []),
     ...(data.manageRidersUrl
       ? ['You can use the following link to add or update rider information:', `Manage Rider Info: ${data.manageRidersUrl}`, '']
       : []),
@@ -313,7 +336,7 @@ Deno.serve(async (req) => {
     // the service, how many, and who does it.
     if (orderItem.providers && !(orderItem.bookings ?? []).length) {
       items.push({
-        productTitle: 'Service',
+        productTitle: 'Purchase',
         itemName: orderItem.services?.name ?? 'Service',
         startsAt: null,
         timezone: fallbackTimezone,
@@ -421,7 +444,9 @@ Deno.serve(async (req) => {
   const status = await sendEmail(supabase, {
     to: recipient,
     recipientName: fullName || null,
-    subject: `Your ${site.site_name} order has been received!`,
+    subject: hasLessons || items.some((i) => i.productTitle === 'Event')
+      ? `Your ${site.site_name} order has been received!`
+      : `Thank you for your ${site.site_name} purchase — order #${o.order_number}`,
     html,
     text,
     emailType: 'purchase_confirmation',

@@ -489,13 +489,13 @@ function BookingFlow() {
   // real step (Rider Info).
   useEffect(() => {
     const cart = getCart();
-    // A service that isn't scheduled: its provider, quantity and buyer.
-    if (isResumeBookingState(location.state) && cart.item?.kind === 'service' && cart.buyer) {
+    // A service that isn't scheduled: its provider and quantity, all on the
+    // one step (the buyer is entered at Checkout).
+    if (isResumeBookingState(location.state) && cart.item?.kind === 'service') {
       setSelectedServiceId(cart.item.service_id);
       setCoachId(cart.item.provider_id);
       setQuantity(cart.item.quantity);
-      setBuyer(cart.buyer);
-      setStep(resumeStepOf(location.state) === 'selection' ? 'selection' : 'buyer');
+      setStep('selection');
       return;
     }
     if (
@@ -1426,18 +1426,15 @@ function BookingFlow() {
     navigate(`/confirmation/${data.order_id}?credit=1`);
   }
 
-  function proceedToBuyer() {
-    if (!buying || !coachId) return;
-    setStep('buyer');
-  }
-
   function proceedToCart() {
     if (buying) {
+      if (!coachId) return;
+      // Nothing is scheduled, so nothing needs to know who's buying before
+      // Checkout, where the billing details say.
       setCart({
         item: { kind: 'service', service_id: selectedServiceId, provider_id: coachId, quantity },
         sessions: [],
         riders: [],
-        buyer: { name: buyer.name.trim(), email: buyer.email.trim(), phone: buyer.phone.trim() },
         booking_search: location.search,
       });
       navigate(location.pathname + location.search, { replace: true, state: RESUME_BOOKING_STATE });
@@ -1735,9 +1732,9 @@ function BookingFlow() {
             <button
               className="px-4 py-2 bg-brand-gold text-brand-black font-display font-extrabold rounded hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={!coachId}
-              onClick={proceedToBuyer}
+              onClick={proceedToCart}
             >
-              Next: Your Information
+              Add to Cart
             </button>
           ) : (
             <button
@@ -1923,10 +1920,6 @@ function BookingFlow() {
             type="button"
             className="text-sm text-brand-cream-muted hover:text-brand-gold mb-3"
             onClick={() => {
-              if (buying) {
-                setStep('selection');
-                return;
-              }
               setSessionIndex(Math.max(0, sessions.length - 1));
               setStep('datetime');
             }}
@@ -1958,9 +1951,9 @@ function BookingFlow() {
           <button
             className="px-4 py-2 bg-brand-gold text-brand-black font-display font-extrabold rounded hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={!buyerValid}
-            onClick={buying ? proceedToCart : proceedToRiders}
+            onClick={proceedToRiders}
           >
-            {buying ? 'Add to Cart' : 'Next: Rider Info'}
+            Next: Rider Info
           </button>
           {buyer.email.trim() && !isAddress(buyer.email) && (
             <p className="text-sm text-red-600 mt-2">Enter a valid email address.</p>

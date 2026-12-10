@@ -11,9 +11,12 @@ export const WIZARD_STEPS: { key: WizardStepKey; label: string }[] = [
   { key: 'checkout', label: 'Checkout' },
 ];
 
+const UNSCHEDULED_SKIPS: WizardStepKey[] = ['datetime', 'buyer', 'riders'];
+
 // The step-by-step frame around Buy Now: its four steps, Cart and Checkout,
 // with Confirmation as the finished state (current="done"). A service that
-// isn't scheduled (a Custom Painted Helmet) skips Date/Time and Rider Info:
+// isn't scheduled (a Custom Painted Helmet) skips Date/Time, Your Information
+// and Rider Info — its buyer is whoever fills in Checkout's billing details:
 // pass scheduled={false} and those steps aren't shown.
 //
 // From tablet width up, a step bar on the left lists every step: finished
@@ -32,7 +35,7 @@ export default function BookingWizard({
   scheduled?: boolean;
   children: ReactNode;
 }) {
-  const steps = scheduled ? WIZARD_STEPS : WIZARD_STEPS.filter((s) => s.key !== 'datetime' && s.key !== 'riders');
+  const steps = scheduled ? WIZARD_STEPS : WIZARD_STEPS.filter((s) => !UNSCHEDULED_SKIPS.includes(s.key));
   const done = current === 'done';
   const currentIndex = done ? steps.length : steps.findIndex((s) => s.key === current);
   const stepsFinished = done ? steps.length : currentIndex + 1;
