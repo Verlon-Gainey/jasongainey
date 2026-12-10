@@ -3,8 +3,10 @@
 // Backs the Admin and Coach dashboard home pages:
 //   attention — what needs doing, most urgent first: riders missing forms
 //     for lessons in the next 14 days, unpaid check orders, calendars not
-//     connected, card payments off, incomplete coach setup, and emails or
-//     calendar syncs that failed in the last 7 days
+//     connected, card payments off, incomplete provider setup, and emails or
+//     calendar syncs that failed in the last 7 days. Calendars, locations and
+//     weekly hours only matter to a provider of scheduled services (a coach);
+//     one whose services are only bought (a painter) isn't asked for them.
 //   upcoming  — confirmed lessons in the next 7 days, with forms and payment
 //   numbers   — lessons this week (Monday–Sunday) and this month by lesson
 //     date, revenue from paid orders placed this month, and outstanding
@@ -14,7 +16,12 @@
 // admins see every organization, or one chosen with organization_id. Weeks
 // and months follow the coach's timezone, or Pacific time for admins.
 //
-// POST { organization_id? }
+//   offerings — { lessons, events }: whether any active provider in scope
+//     provides a scheduled service, and whether there are events. The page
+//     shows its lesson-focused parts only when there are lessons.
+//
+// POST { organization_id?, action? } — action 'scope' returns only offerings,
+// for the dashboard menu.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsResponse, jsonError, jsonSuccess } from '../_shared/http.ts';
@@ -116,6 +123,39 @@ Deno.serve(async (req) => {
     .order('name');
   const activeCoaches = (coachRows ?? []).filter((c) => c.active && orgInScope(c.organization_id));
   const ownCoach = staff.coachId ? (coachRows ?? []).find((c) => c.id === staff.coachId) ?? null : null;
+  // Providers holding a type whose services are scheduled (a coach): only
+  // they need a calendar, locations and weekly hours. A provider who only
+  // does services that are bought (a painter) needs none of those.
+  const { data: positionRows } = await supabase
+    .from('provider_positions')
+    .select('provider_id, provider_types(service_categories(scheduled))');
+  const schedulingProviders = new Set(
+    ((positionRows ?? []) as any[])
+      .filter((p) => (p.provider_types?.service_categories ?? []).some((c: any) => c.scheduled))
+      .map((p) => p.provider_id as string),
+  );
+  const schedules = (c: { id: string }) => schedulingProviders.has(c.id);
+
+  // What the dashboard is about: lesson-focused parts (upcoming lessons,
+  // lesson counts, the calendar, scheduling, packages…) are shown only when an
+  // active provider in scope provides a service that is scheduled, and the
+  // riders' forms parts only when there are lessons or events to sign for.
+  const { data: providedRows } = activeCoaches.length
+    ? await supabase
+        .from('provider_services')
+        .select('services!inner(active, lesson_categories!inner(service_categories!inner(scheduled)))')
+        .in('provider_id', activeCoaches.map((c) => c.id))
+        .eq('services.active', true)
+        .eq('services.lesson_categories.service_categories.scheduled', true)
+        .limit(1)
+    : { data: [] };
+  const offersLessons = (providedRows ?? []).length > 0;
+  let eventsQuery = supabase.from('events').select('id', { count: 'exact', head: true });
+  if (scopeOrgId) eventsQuery = eventsQuery.eq('organization_id', scopeOrgId);
+  const { count: eventCount } = await eventsQuery;
+  const offerings = { lessons: offersLessons, events: (eventCount ?? 0) > 0 };
+  // The menu only needs to know what's offered, not the dashboard itself.
+  if (body.action === 'scope') return jsonSuccess({ offerings });
   // A coach's own clock; an admin's (even one who also coaches) is the
   // organization they're looking at, or the site's across every organization.
   const timezone = (!isAdmin && ownCoach?.timezone) || (await organizationTimezone(supabase, scopeOrgId));
@@ -199,7 +239,8 @@ Deno.serve(async (req) => {
     .from('orders')
     .select(
       `id, order_number, status, total_cents, payment_provider, created_at, imported_organization_id, customers(name),
-       order_items(bookings!bookings_order_item_id_fkey(providers(organization_id))),
+       order_items(bookings!bookings_order_item_id_fkey(providers(organization_id)),
+         providers!order_items_provider_id_fkey(organization_id)),
        event_registrations(events(organization_id))`,
     )
     .or(
@@ -419,7 +460,7 @@ Deno.serve(async (req) => {
   }
 
   if (isAdmin) {
-    const notConnected = activeCoaches.filter((c) => !(c.google_refresh_token && c.google_calendar_id));
+    const notConnected = activeCoaches.filter((c) => schedules(c) && !(c.google_refresh_token && c.google_calendar_id));
     if (notConnected.length > 0) {
       attention.push({
         kind: 'calendar_not_connected',
@@ -432,7 +473,7 @@ Deno.serve(async (req) => {
         })),
       });
     }
-  } else if (ownCoach && !(ownCoach.google_refresh_token && ownCoach.google_calendar_id)) {
+  } else if (ownCoach && schedules(ownCoach) && !(ownCoach.google_refresh_token && ownCoach.google_calendar_id)) {
     attention.push({
       kind: 'calendar_not_connected',
       severity: 'warning',
@@ -505,24 +546,33 @@ Deno.serve(async (req) => {
     ]);
     const has = (result: { data: { provider_id: string }[] | null }) => new Set((result.data ?? []).map((r) => r.provider_id));
     const [hasLessons, hasLocations, hasHours] = [has(taught), has(places), has(hours)];
+    // A coach needs lessons, locations and weekly hours to be booked; a
+    // provider of services that are only bought needs just the services.
     const incomplete = setupCoaches
       .map((c) => ({
         coach: c,
+        scheduled: schedules(c),
         missing: [
-          !hasLessons.has(c.id) && 'lessons',
-          !hasLocations.has(c.id) && 'locations',
-          !hasHours.has(c.id) && 'weekly hours',
+          !hasLessons.has(c.id) && (schedules(c) ? 'lessons' : 'services'),
+          schedules(c) && !hasLocations.has(c.id) && 'locations',
+          schedules(c) && !hasHours.has(c.id) && 'weekly hours',
         ].filter(Boolean) as string[],
       }))
       .filter((x) => x.missing.length > 0);
     if (incomplete.length > 0) {
+      const allCoaches = incomplete.every((x) => x.scheduled);
+      const noCoaches = incomplete.every((x) => !x.scheduled);
       attention.push(
         isAdmin
           ? {
               kind: 'setup_incomplete',
               severity: 'warning',
-              title: 'Coach setup incomplete',
-              detail: "Customers can't book a coach without lessons, locations and weekly hours.",
+              title: allCoaches ? 'Coach setup incomplete' : 'Provider setup incomplete',
+              detail: allCoaches
+                ? "Customers can't book a coach without lessons, locations and weekly hours."
+                : noCoaches
+                  ? "Customers can't order from a provider who offers no services."
+                  : "Customers can't book a coach without lessons, locations and weekly hours, or order from a provider who offers no services.",
               items: incomplete.map((x) => ({
                 text: `${x.coach.name}: no ${listJoin(x.missing)}`,
                 to: `/admin/providers/${x.coach.id}`,
@@ -531,8 +581,10 @@ Deno.serve(async (req) => {
           : {
               kind: 'setup_incomplete',
               severity: 'warning',
-              title: 'Your teaching setup is incomplete',
-              detail: `You have no ${listJoin(incomplete[0].missing)}, so customers can't book you. An admin can set these up.`,
+              title: incomplete[0].scheduled ? 'Your teaching setup is incomplete' : 'Your setup is incomplete',
+              detail: `You have no ${listJoin(incomplete[0].missing)}, so customers can't ${
+                incomplete[0].scheduled ? 'book you' : 'order from you'
+              }. An admin can set these up.`,
               items: [],
             },
       );
@@ -564,7 +616,11 @@ Deno.serve(async (req) => {
   if (emailOrderIds.length > 0) {
     const { data } = await supabase
       .from('orders')
-      .select('id, order_number, imported_organization_id, order_items(bookings!bookings_order_item_id_fkey(providers(organization_id))), event_registrations(events(organization_id))')
+      .select(
+        'id, order_number, imported_organization_id, ' +
+          'order_items(bookings!bookings_order_item_id_fkey(providers(organization_id)), providers!order_items_provider_id_fkey(organization_id)), ' +
+          'event_registrations(events(organization_id))',
+      )
       .in('id', emailOrderIds);
     for (const o of (data ?? []) as any[]) emailOrders.set(o.id, { number: o.order_number, inScope: orderInScope(o) });
   }
@@ -619,6 +675,7 @@ Deno.serve(async (req) => {
     organization_id: scopeOrgId,
     organization_name: scopeOrgId ? orgNames.get(scopeOrgId) ?? null : null,
     timezone,
+    offerings,
     attention,
     upcoming: lessons.filter((l) => startsBetween(l, now, upcomingEnd)),
     numbers: {

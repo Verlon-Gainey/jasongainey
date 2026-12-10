@@ -7,11 +7,14 @@ export default function Confirmation() {
   const paidByCheck = searchParams.get('payment') === 'check';
   const isPackage = searchParams.get('package') === '1';
   const fromCredit = searchParams.get('credit') === '1';
+  // A service that isn't scheduled (a Custom Painted Helmet): a purchase,
+  // with nothing booked and no riders.
+  const isService = searchParams.get('service') === '1';
 
   return (
-    <BookingWizard current="done">
+    <BookingWizard current="done" scheduled={!isService}>
     <div className="max-w-xl">
-      <h1 className="text-2xl font-semibold mb-4">You're booked!</h1>
+      <h1 className="text-2xl font-semibold mb-4">{isService ? 'Thank you for your order!' : "You're booked!"}</h1>
       <p className="text-gray-600 mb-2">Order confirmation: {orderId}</p>
       {paidByCheck && (
         <p className="text-gray-600 mb-2">
@@ -36,9 +39,15 @@ export default function Confirmation() {
           . Your confirmation email lists what's included and when it expires.
         </p>
       )}
-      <p className="text-gray-600">
-        Each rider will receive an email with a link to complete their required forms.
-      </p>
+      {isService ? (
+        <p className="text-gray-600">
+          A confirmation email with your order details is on its way. We'll be in touch about the next steps.
+        </p>
+      ) : (
+        <p className="text-gray-600">
+          Each rider will receive an email with a link to complete their required forms.
+        </p>
+      )}
     </div>
     </BookingWizard>
   );

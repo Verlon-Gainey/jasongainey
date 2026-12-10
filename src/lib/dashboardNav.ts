@@ -6,6 +6,7 @@
 // addresses redirect.
 
 import type { Role } from './authContext';
+import type { DashboardOfferings } from './dashboardOfferings';
 
 export interface DashboardLink {
   label: string;
@@ -19,6 +20,10 @@ export interface DashboardLink {
   // Works on one organization at a time, so the dashboard home hands over its
   // organization choice (?org=) when a site admin has made one.
   orgScoped?: boolean;
+  // Only shown when it applies to what's offered (dashboardOfferings):
+  // 'lessons' — scheduled services (a calendar, times, locations, packages);
+  // 'riders' — riders who sign forms, at lessons or events.
+  needs?: 'lessons' | 'riders';
 }
 
 export interface DashboardSection {
@@ -52,10 +57,10 @@ function organizationSection(scope: 'every' | 'own'): DashboardSection {
         description: `${scope === 'every' ? "Each organization's" : "Your organization's"} timezone, contact and reply-to addresses, email sign-off, legal name and address.`,
       },
       { label: 'Service Pricing', to: '/lesson-pricing', description: `Which services ${scope === 'every' ? 'each organization offers' : 'your organization offers'} at its own price, and the price.` },
-      { label: 'Packages', to: '/packages', description: `Lesson bundles sold at one price, for ${whose} customers.` },
+      { label: 'Packages', to: '/packages', needs: 'lessons', description: `Lesson bundles sold at one price, for ${whose} customers.` },
       { label: 'Coupons', to: '/coupons', description: `Codes customers enter at checkout for money off ${whose} services, packages and events.` },
       { label: 'Fees', to: '/fees', description: `Amounts added on top of the price of ${whose} orders, such as a credit card fee.` },
-      { label: 'Scheduling', to: '/scheduling', match: ['/admin/settings'], description: `Booking window, notice, time slots and package validity for ${whose} lessons.` },
+      { label: 'Scheduling', to: '/scheduling', needs: 'lessons', match: ['/admin/settings'], description: `Booking window, notice, time slots and package validity for ${whose} lessons.` },
       { label: 'Check Payments', to: '/check-payments', match: ['/admin/check-payments'], description: 'Which services, packages and buyers are offered check payment.' },
       { label: 'Checkout Page Message', to: '/checkout-message', description: `The message shown on ${whose} checkout page.` },
       {
@@ -83,12 +88,13 @@ export const ADMIN_DASHBOARD: DashboardSection[] = [
   {
     links: [
       { label: 'Home', to: '/admin', end: true, description: 'Your dashboard.' },
-      { label: 'Forms QR Codes', to: '/forms-qr-codes', description: 'QR codes riders scan to open the required forms.' },
-      { label: 'Calendar', to: '/calendar', description: 'Scheduled lessons by month, filtered by coach or customer.' },
+      { label: 'Forms QR Codes', to: '/forms-qr-codes', needs: 'riders', description: 'QR codes riders scan to open the required forms.' },
+      { label: 'Calendar', to: '/calendar', needs: 'lessons', description: 'Scheduled lessons by month, filtered by coach or customer.' },
       { label: 'Orders', to: '/orders', description: "Every organization's orders: reschedule, manage riders, cancel." },
       {
         label: 'New Invoice',
         to: '/invoices/new',
+        needs: 'lessons',
         description: 'Schedule sessions for a customer, from your calendar or new times, and email them an invoice.',
       },
       {
@@ -97,7 +103,7 @@ export const ADMIN_DASHBOARD: DashboardSection[] = [
         description: 'Everyone who has bought, ridden or signed a form, with their history and family links.',
       },
       { label: 'Payments', to: '/payments', description: "Every card payment attempt, with the processor's response." },
-      { label: 'Forms Status', to: '/forms-status', description: "Every rider's required forms for an order." },
+      { label: 'Forms Status', to: '/forms-status', needs: 'riders', description: "Every rider's required forms for an order." },
     ],
   },
   {
@@ -133,11 +139,13 @@ export const ADMIN_DASHBOARD: DashboardSection[] = [
       {
         label: 'Bike Types',
         to: '/admin/bike-types',
+        needs: 'lessons',
         description: 'The bikes customers choose between when booking, such as MTB and E-MTB.',
       },
       {
         label: 'Locations',
         to: '/admin/locations',
+        needs: 'riders',
         description: 'Trail locations, and the lessons and bike types each one offers.',
       },
     ],
@@ -169,7 +177,7 @@ export const ADMIN_DASHBOARD: DashboardSection[] = [
     title: 'Records',
     links: [
       { label: 'Audit Log', to: '/admin/audit-log', description: 'Logins, purchases, emails and changes.' },
-      { label: 'Calendars', to: '/google-connect', description: "Connect coaches' Google Calendars." },
+      { label: 'Calendars', to: '/google-connect', needs: 'lessons', description: "Connect coaches' Google Calendars." },
     ],
   },
   { links: [MY_ACCOUNT] },
@@ -180,21 +188,22 @@ export const COACH_DASHBOARD: DashboardSection[] = [
   {
     links: [
       { label: 'Home', to: '/provider', end: true, description: 'Your dashboard.' },
-      { label: 'Forms QR Codes', to: '/forms-qr-codes', description: 'QR codes riders scan to open the required forms.' },
-      { label: 'Calendar', to: '/calendar', description: 'Your scheduled lessons by month, or any coach or customer in your organization.' },
+      { label: 'Forms QR Codes', to: '/forms-qr-codes', needs: 'riders', description: 'QR codes riders scan to open the required forms.' },
+      { label: 'Calendar', to: '/calendar', needs: 'lessons', description: 'Your scheduled lessons by month, or any coach or customer in your organization.' },
       { label: 'Orders', to: '/orders', description: "Your organization's orders: reschedule, manage riders, cancel." },
       {
         label: 'New Invoice',
         to: '/invoices/new',
+        needs: 'lessons',
         description: 'Schedule sessions for a customer, from your calendar or new times, and email them an invoice.',
       },
       { label: 'Payments', to: '/payments', description: "Your organization's card payment attempts, with the processor's response." },
-      { label: 'Forms Status', to: '/forms-status', description: "Every rider's required forms for an order." },
+      { label: 'Forms Status', to: '/forms-status', needs: 'riders', description: "Every rider's required forms for an order." },
     ],
   },
   {
     title: 'Calendar',
-    links: [{ label: 'Connect My Calendar', to: '/google-connect', description: 'Connect your Google Calendar.' }],
+    links: [{ label: 'Connect My Calendar', to: '/google-connect', needs: 'lessons', description: 'Connect your Google Calendar.' }],
   },
   { links: [MY_ACCOUNT] },
 ];
@@ -212,14 +221,34 @@ export const CUSTOMER_DASHBOARD: DashboardSection[] = [
 ];
 
 // The dashboard for a role, or null while the role is unknown. Org admin
-// coaches also get their organization's settings.
-export function dashboardSections(role: Role | null | undefined, isOrgAdmin = false): DashboardSection[] | null {
-  if (role === 'admin') return ADMIN_DASHBOARD;
-  if (role === 'provider') {
-    return isOrgAdmin ? [COACH_DASHBOARD[0], organizationSection('own'), ...COACH_DASHBOARD.slice(1)] : COACH_DASHBOARD;
-  }
-  if (role === 'customer') return CUSTOMER_DASHBOARD;
-  return null;
+// coaches also get their organization's settings. With offerings known, links
+// that don't apply to what's offered are left out, and sections left empty
+// with them; unknown, every link is shown.
+export function dashboardSections(
+  role: Role | null | undefined,
+  isOrgAdmin = false,
+  offerings?: DashboardOfferings,
+): DashboardSection[] | null {
+  const sections =
+    role === 'admin'
+      ? ADMIN_DASHBOARD
+      : role === 'provider'
+        ? isOrgAdmin
+          ? [COACH_DASHBOARD[0], organizationSection('own'), ...COACH_DASHBOARD.slice(1)]
+          : COACH_DASHBOARD
+        : role === 'customer'
+          ? CUSTOMER_DASHBOARD
+          : null;
+  if (!sections || !offerings) return sections;
+  const applies = (link: DashboardLink) =>
+    link.needs === 'lessons'
+      ? offerings.lessons
+      : link.needs === 'riders'
+        ? offerings.lessons || offerings.events
+        : true;
+  return sections
+    .map((section) => ({ ...section, links: section.links.filter(applies) }))
+    .filter((section) => section.links.length > 0);
 }
 
 // The header's Dashboard link: a staff home, or a customer's lessons.
