@@ -6,6 +6,7 @@ import { useAuth } from '../lib/authContext';
 import { callAdmin } from '../lib/adminApi';
 import { supabase } from '../lib/supabaseClient';
 import { getFunctionErrorMessage } from '../lib/functionError';
+import type { DashboardOfferings } from '../lib/dashboardOfferings';
 import { dashboardSections } from '../lib/dashboardNav';
 import SamePersonChoice, { type Identity } from '../components/SamePersonChoice';
 
@@ -67,6 +68,9 @@ interface DashboardData {
   organization_id: string | null;
   organization_name: string | null;
   timezone: string;
+  // Whether the organization (or site) shown offers lessons or events.
+  // Missing from an older get-dashboard: everything is shown.
+  offerings?: DashboardOfferings;
   attention: AttentionItem[];
   upcoming: UpcomingLesson[];
   numbers: Numbers;
@@ -98,10 +102,12 @@ function formatWhen(iso: string, timeZone: string) {
   });
 }
 
-// Admin (/admin) and Coach (/coach) dashboard home: what needs attention, the
-// next 7 days of lessons, this week's and month's numbers, then every section
-// of the dashboard. Coaches see their own organization; admins see every
-// organization or filter to one (?org=).
+// Admin (/admin) and Provider (/provider) dashboard home: what needs attention,
+// the next 7 days of lessons, this week's and month's numbers, then every
+// section of the dashboard. The lesson parts, and links that only apply to
+// lessons, show only where a scheduled service is offered (offerings).
+// Providers see their own organization; admins see every organization or
+// filter to one (?org=).
 export default function DashboardHome() {
   const { role, user, isOrgAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -128,14 +134,18 @@ export default function DashboardHome() {
     load();
   }, [load]);
 
-  const sections = (dashboardSections(role, isOrgAdmin) ?? [])
+  // The cards follow the organization chosen above, once the dashboard says
+  // what it offers.
+  const sections = (dashboardSections(role, isOrgAdmin, data?.offerings) ?? [])
     .map((section) => ({ ...section, links: section.links.filter((link) => !link.end) }))
     .filter((section) => section.links.length > 0);
   const isAdmin = role === 'admin';
+  const offersLessons = data?.offerings?.lessons ?? true;
+  const offersRiders = offersLessons || (data?.offerings?.events ?? true);
 
   return (
     <div className="max-w-5xl">
-      <h1 className="text-xl font-semibold mb-1">{isAdmin ? 'Admin dashboard' : 'Coach dashboard'}</h1>
+      <h1 className="text-xl font-semibold mb-1">{isAdmin ? 'Admin dashboard' : 'Provider dashboard'}</h1>
       <p className="text-sm text-gray-400 mb-4">
         {isAdmin
           ? data?.organization_name
@@ -172,10 +182,13 @@ export default function DashboardHome() {
 
       {/* Below the organization picker: a site admin's QR codes are the
           chosen organization's, so the choice comes first. */}
-      <FormsQrBanner
-        organizationId={isAdmin ? organizationFilter : ''}
-        needsOrganization={isAdmin && !organizationFilter && (data?.organizations.length ?? 0) > 1}
-      />
+      {/* Rider forms only matter where riders sign them: lessons or events. */}
+      {offersRiders && (
+        <FormsQrBanner
+          organizationId={isAdmin ? organizationFilter : ''}
+          needsOrganization={isAdmin && !organizationFilter && (data?.organizations.length ?? 0) > 1}
+        />
+      )}
 
       {error && (
         <p className="text-sm text-red-400 mb-6" role="alert">
@@ -187,8 +200,11 @@ export default function DashboardHome() {
       {data && (
         <>
           <AttentionSection items={data.attention} onChanged={load} />
-          <UpcomingSection lessons={data.upcoming} showOrganization={isAdmin && !data.organization_id} />
-          <NumbersSection numbers={data.numbers} timezone={data.timezone} />
+          {/* Lessons only where a scheduled service is offered. */}
+          {offersLessons && (
+            <UpcomingSection lessons={data.upcoming} showOrganization={isAdmin && !data.organization_id} />
+          )}
+          <NumbersSection numbers={data.numbers} timezone={data.timezone} lessons={offersLessons} />
         </>
       )}
 
@@ -576,8 +592,8 @@ function UpcomingSection({ lessons, showOrganization }: { lessons: UpcomingLesso
   );
 }
 
-function NumbersSection({ numbers, timezone }: { numbers: Numbers; timezone: string }) {
-  const tiles = [
+function NumbersSection({ numbers, timezone, lessons }: { numbers: Numbers; timezone: string; lessons: boolean }) {
+  const lessonTiles = [
     {
       label: 'Lessons this week',
       value: String(numbers.lessons_this_week),
@@ -588,6 +604,9 @@ function NumbersSection({ numbers, timezone }: { numbers: Numbers; timezone: str
       value: String(numbers.lessons_this_month),
       note: calendarDate(numbers.month_start, { month: 'long', year: 'numeric' }),
     },
+  ];
+  const tiles = [
+    ...(lessons ? lessonTiles : []),
     {
       label: 'Revenue this month',
       value: money(numbers.revenue_this_month_cents),
@@ -605,7 +624,7 @@ function NumbersSection({ numbers, timezone }: { numbers: Numbers; timezone: str
       <h2 id="numbers-heading" className="font-medium mb-3">
         Numbers
       </h2>
-      <dl className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+      <dl className={`grid gap-3 grid-cols-2 ${lessons ? 'lg:grid-cols-4' : ''}`}>
         {tiles.map((tile) => (
           <div key={tile.label} className="border border-white/15 rounded p-4 min-w-0">
             <dt className="text-sm text-gray-400">{tile.label}</dt>
@@ -615,8 +634,8 @@ function NumbersSection({ numbers, timezone }: { numbers: Numbers; timezone: str
         ))}
       </dl>
       <p className="mt-2 text-xs text-gray-400">
-        Lessons are counted by lesson date; weeks run Monday to Sunday ({timezone.replace('_', ' ')} time). Revenue is
-        paid orders placed this month.
+        {lessons && <>Lessons are counted by lesson date; weeks run Monday to Sunday ({timezone.replace('_', ' ')} time). </>}
+        Revenue is paid orders placed this month.
       </p>
     </section>
   );
