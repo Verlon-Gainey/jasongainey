@@ -25,7 +25,7 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
-const ROLE_LABELS = { customer: 'Customer', coach: 'Coach', admin: 'Admin' } as const;
+const ROLE_LABELS = { customer: 'Customer', provider: 'Provider', admin: 'Admin' } as const;
 type Role = keyof typeof ROLE_LABELS;
 
 Deno.serve(async (req) => {
@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
     if (role === 'provider' && !newCoachId) return jsonError('Choose which provider this login belongs to.', 400);
     if (newCoachId) {
       const { data: coach } = await supabase.from('providers').select('id, name').eq('id', newCoachId).maybeSingle();
-      if (!coach) return jsonError('Coach not found', 404);
+      if (!coach) return jsonError('Provider not found', 404);
       const { data: otherLogin } = await supabase
         .from('profiles')
         .select('email')
