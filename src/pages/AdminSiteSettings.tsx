@@ -26,12 +26,12 @@ interface Settings {
   headline_font: string;
 }
 
-type SenderCheck = { status: 'verified' } | { status: 'unverified' | 'unknown'; message: string } | null;
+type SenderCheck = { status: 'verified' | 'unknown'; message: string } | null;
 
 // Site Settings (migration site_settings): the installation's own name, who
 // its email comes from, its social links and the timezone new organizations
 // start in. Site admins only. Saves go through manage-site-settings, which
-// refuses a sender whose domain Resend hasn't verified and records the change.
+// checks that email can go out over SMTP and records the change.
 export default function AdminSiteSettings() {
   const [saved, setSaved] = useState<Settings>();
   const [form, setForm] = useState<Settings>();
@@ -128,8 +128,8 @@ export default function AdminSiteSettings() {
       <section className="border border-white/15 rounded p-4 mb-4 grid gap-3" aria-label="Email sender">
         <h2 className="font-medium">Email sender</h2>
         <p className="text-xs text-gray-400">
-          Every email the site sends comes from this address. Its domain has to be verified in Resend, or Resend
-          refuses to send. Replies go to each organization's reply-to address, when it has one.
+          Every email the site sends comes from this address, and the SMTP mailbox has to be allowed to send as it. Replies go to each
+          organization's reply-to address, when it has one.
         </p>
         <label className="grid gap-1 text-sm">
           <span>Sender name</span>
@@ -161,7 +161,7 @@ export default function AdminSiteSettings() {
           </p>
         )}
         {saved.email_from_address && sender?.status === 'verified' && (
-          <p className="text-sm text-gray-400">{saved.email_from_address.split('@')[1]} is verified with Resend.</p>
+          <p className="text-sm text-gray-400">{sender.message}</p>
         )}
       </section>
 

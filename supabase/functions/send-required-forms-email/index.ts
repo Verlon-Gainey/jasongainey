@@ -2,7 +2,7 @@
 //
 // Replaces: FluentCRM webhook (hash 764df60b…) + Action Scheduler staggered
 // per-rider jobs. FluentCRM has been dropped (see decisions log in
-// docs/schema-design.md §5) — sends a direct transactional email via Resend.
+// docs/schema-design.md §5) — sends a direct transactional email over SMTP.
 //
 // The link includes ?name=&email= purely as prefill convenience, same role
 // the old ivy-url-prefill-adapter served — NOT an access token. The
@@ -11,7 +11,7 @@
 // even with no order at all, so there's no identity to verify here.
 //
 // Every send attempt is recorded in the admin audit log (see
-// _shared/email.ts), with whether Resend actually accepted it.
+// _shared/email.ts), with whether the mail server actually accepted it.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsResponse, jsonError, jsonSuccess } from '../_shared/http.ts';

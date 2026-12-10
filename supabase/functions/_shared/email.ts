@@ -1,10 +1,18 @@
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6.9.16';
 import { recordAuditEvent } from './audit.ts';
 import { getOrganizationDetails, getSiteSettings } from './siteSettings.ts';
 
-// Shared transactional email sending via Resend. Every send attempt is
-// recorded in the admin audit log with whether Resend accepted it, so a
-// failure is visible instead of silent.
+// Shared transactional email sending. Every send attempt is recorded in the
+// admin audit log with whether the mail service accepted it, so a failure is
+// visible instead of silent.
+//
+// Email goes out over SMTP (Google Workspace by default), signed in as one
+// mailbox with an app password, from the project's function secrets:
+// SMTP_USER and SMTP_PASS, and optionally SMTP_HOST (smtp.gmail.com) and
+// SMTP_PORT (465). Edge Functions can't connect out on ports 25 or 587, so
+// it's implicit TLS on 465. Gmail rewrites From to the signed-in mailbox
+// unless the sender is that mailbox or one of its "Send mail as" addresses.
 //
 // Who the email comes from is the Site Settings page's sender
 // (site_settings.email_from_*). Replies go to the organization's reply-to
@@ -35,7 +43,7 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-/** A file to send with the message. Resend takes the content base64-encoded. */
+/** A file to send with the message, its content base64-encoded. */
 export interface EmailAttachment {
   filename: string;
   /** Base64, without a data: prefix. */
@@ -58,6 +66,42 @@ export interface SendEmailOptions {
   organizationId?: string | null;
   attachments?: EmailAttachment[];
   extraDetails?: Record<string, unknown>;
+}
+
+export interface SmtpSettings {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+}
+
+export const SMTP_NOT_SET_UP =
+  "SMTP is not set up: set SMTP_USER and SMTP_PASS (and SMTP_HOST, if it isn't smtp.gmail.com) in this project's function secrets.";
+
+/** The project's SMTP settings, or null when SMTP_USER or SMTP_PASS is unset. */
+export function smtpSettings(): SmtpSettings | null {
+  const user = Deno.env.get('SMTP_USER')?.trim();
+  const pass = Deno.env.get('SMTP_PASS');
+  if (!user || !pass) return null;
+  return {
+    host: Deno.env.get('SMTP_HOST')?.trim() || 'smtp.gmail.com',
+    port: Number(Deno.env.get('SMTP_PORT') || 465),
+    user,
+    pass,
+  };
+}
+
+export function smtpTransport(smtp: SmtpSettings) {
+  return nodemailer.createTransport({
+    host: smtp.host,
+    port: smtp.port,
+    // 465 is TLS from the first byte; anything else upgrades with STARTTLS.
+    secure: smtp.port === 465,
+    auth: { user: smtp.user, pass: smtp.pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
 }
 
 /** Bytes as base64, in chunks so a large PDF can't blow the call stack. */
@@ -101,35 +145,27 @@ export async function sendEmail(supabase: SupabaseClient, options: SendEmailOpti
     errorMessage = (e as Error).message;
   }
 
-  if (from) {
+  const smtp = smtpSettings();
+  if (from && !smtp) {
+    errorMessage = SMTP_NOT_SET_UP;
+  } else if (from && smtp) {
     try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY') ?? ''}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from,
-          to: recipients,
-          ...(replyTo ? { reply_to: replyTo } : {}),
-          subject: options.subject,
-          html: options.html,
-          text: options.text,
-          ...(options.attachments?.length
-            ? {
-                attachments: options.attachments.map((file) => ({
-                  filename: file.filename,
-                  content: file.content,
-                  ...(file.contentType ? { content_type: file.contentType } : {}),
-                })),
-              }
-            : {}),
-        }),
+      const info = await smtpTransport(smtp).sendMail({
+        from,
+        to: recipients,
+        ...(replyTo ? { replyTo } : {}),
+        subject: options.subject,
+        html: options.html,
+        text: options.text,
+        attachments: (options.attachments ?? []).map((file) => ({
+          filename: file.filename,
+          content: file.content,
+          encoding: 'base64',
+          ...(file.contentType ? { contentType: file.contentType } : {}),
+        })),
       });
-      const result = await response.json().catch(() => ({}));
-      if (response.ok) providerMessageId = result.id;
-      else errorMessage = result.message ?? `Resend returned HTTP ${response.status}`;
+      providerMessageId = info.messageId;
+      if (info.rejected?.length) errorMessage = `The mail server refused ${info.rejected.join(', ')}`;
     } catch (e) {
       errorMessage = (e as Error).message;
     }
@@ -153,7 +189,7 @@ export async function sendEmail(supabase: SupabaseClient, options: SendEmailOpti
       from,
       reply_to: replyTo,
       status,
-      provider: 'resend',
+      provider: 'smtp',
       provider_message_id: providerMessageId ?? null,
       error: errorMessage ?? null,
       ...options.extraDetails,
