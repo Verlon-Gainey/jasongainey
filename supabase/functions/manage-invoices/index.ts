@@ -221,14 +221,17 @@ Deno.serve(async (req) => {
     });
   }
 
-  // The customers this login may invoice, to pick from on New Invoice: the
-  // same people the Customers page lists, scoped to the provider's
-  // organization (an admin sees everyone), with the phone from their most
-  // recent order where one was given.
+  // The customers this login may pick wherever the dashboard asks who a
+  // customer is (New Invoice, access lists, coupons): the same people the
+  // Customers page lists, scoped to the provider's organization, with the
+  // phone from their most recent order where one was given. A site admin sees
+  // everyone, or one organization's customers when a page names it.
   if (body.action === 'customers') {
+    const organizationId =
+      staff.organizationId ?? (typeof body.organization_id === 'string' && body.organization_id ? body.organization_id : null);
     const { data: people, error } = await supabase.rpc('people_directory', {
       p_search: null,
-      p_organization_id: staff.organizationId ?? null,
+      p_organization_id: organizationId,
     });
     if (error) return jsonError(error.message, 500);
 

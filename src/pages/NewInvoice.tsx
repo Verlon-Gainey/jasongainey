@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { callAdmin, centsToDollars } from '../lib/adminApi';
 import { CalendarEvent, dayIn, eventWhen, loadCalendarEvents } from '../lib/invoices';
+import { findCustomerByEmail, KnownCustomer, useKnownCustomers } from '../lib/knownCustomers';
+import CustomerInput from '../components/CustomerInput';
 
 // New Invoice: a provider schedules sessions for a customer and bills them
 // (manage-invoices, migration provider_invoices). Sessions come from events
@@ -37,12 +39,6 @@ interface Session {
   service_id: string;
   location_id: string;
   bike_type_id: string;
-}
-
-interface KnownCustomer {
-  name: string;
-  email: string;
-  phone: string | null;
 }
 
 interface Rider {
@@ -103,7 +99,7 @@ export default function NewInvoice() {
 
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
   // Existing customers to pick from; a new one can still be typed in.
-  const [knownCustomers, setKnownCustomers] = useState<KnownCustomer[]>([]);
+  const knownCustomers = useKnownCustomers();
   const [ridersAreCustomer, setRidersAreCustomer] = useState(true);
   const [riders, setRiders] = useState<Rider[]>([{ name: '', email: '' }]);
   const [notes, setNotes] = useState('');
@@ -120,32 +116,15 @@ export default function NewInvoice() {
         setProviderId((own ?? loaded.providers[0])?.id ?? '');
       })
       .catch((e) => setLoadError((e as Error).message));
-    // Without the list the fields still take a new customer, so a failure here
-    // isn't worth stopping the page for.
-    callAdmin<{ customers: KnownCustomer[] }>('manage-invoices', { action: 'customers' })
-      .then((loaded) => setKnownCustomers(loaded.customers))
-      .catch(() => setKnownCustomers([]));
   }, []);
 
-  const customerLabel = (c: KnownCustomer) => `${c.name} <${c.email}>`;
-  const knownByEmail = (email: string) =>
-    knownCustomers.find((c) => c.email.toLowerCase() === email.trim().toLowerCase());
-  const existingCustomer = customer.email.trim() ? knownByEmail(customer.email) : undefined;
+  const existingCustomer = findCustomerByEmail(knownCustomers, customer.email);
 
-  // Picking a suggestion fills in the rest; anything else is typed as is.
-  function chooseByName(value: string) {
-    const picked = knownCustomers.find((c) => customerLabel(c) === value);
-    if (picked) setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
-    else setCustomer({ ...customer, name: value });
-  }
-  function chooseByEmail(value: string) {
-    const picked = knownByEmail(value);
-    if (picked && picked.email === value) {
-      setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
-    } else {
-      setCustomer({ ...customer, email: value });
-    }
-  }
+  // Picking a suggestion fills in the rest.
+  const pickCustomer = (picked: KnownCustomer) =>
+    setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
+  const updateRider = (index: number, change: Partial<Rider>) =>
+    setRiders(riders.map((x, j) => (j === index ? { ...x, ...change } : x)));
 
   const provider = options?.providers.find((p) => p.id === providerId);
   const timezone = provider?.timezone ?? 'UTC';
@@ -575,35 +554,25 @@ export default function NewInvoice() {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Name</span>
-            <input
+            <CustomerInput
+              field="name"
               className="border rounded px-3 py-2 min-w-0"
-              list="invoice-customer-names"
-              autoComplete="off"
-              placeholder={knownCustomers.length ? 'Pick a customer or type a new one' : undefined}
+              customers={knownCustomers}
               value={customer.name}
-              onChange={(e) => chooseByName(e.target.value)}
+              onChange={(name) => setCustomer({ ...customer, name })}
+              onPick={pickCustomer}
             />
-            <datalist id="invoice-customer-names">
-              {knownCustomers.map((c) => (
-                <option key={c.email} value={customerLabel(c)} />
-              ))}
-            </datalist>
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Email</span>
-            <input
-              type="email"
+            <CustomerInput
+              field="email"
               className="border rounded px-3 py-2 min-w-0"
-              list="invoice-customer-emails"
-              autoComplete="off"
+              customers={knownCustomers}
               value={customer.email}
-              onChange={(e) => chooseByEmail(e.target.value)}
+              onChange={(email) => setCustomer({ ...customer, email })}
+              onPick={pickCustomer}
             />
-            <datalist id="invoice-customer-emails">
-              {knownCustomers.map((c) => (
-                <option key={c.email} value={c.email} label={c.name} />
-              ))}
-            </datalist>
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Phone (optional)</span>
@@ -624,20 +593,25 @@ export default function NewInvoice() {
             <span className="text-gray-400">Riders in every session</span>
             {riders.map((r, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <input
+                <CustomerInput
+                  field="name"
                   className="border rounded px-3 py-2 min-w-0 flex-1"
-                  placeholder="Name"
+                  placeholder={knownCustomers.length ? 'Name: pick a customer or type a new one' : 'Name'}
                   aria-label={`Rider ${i + 1} name`}
+                  customers={knownCustomers}
                   value={r.name}
-                  onChange={(e) => setRiders(riders.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                  onChange={(name) => updateRider(i, { name })}
+                  onPick={(c) => updateRider(i, { name: c.name, email: c.email })}
                 />
-                <input
-                  type="email"
+                <CustomerInput
+                  field="email"
                   className="border rounded px-3 py-2 min-w-0 flex-1"
                   placeholder="Email"
                   aria-label={`Rider ${i + 1} email`}
+                  customers={knownCustomers}
                   value={r.email}
-                  onChange={(e) => setRiders(riders.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))}
+                  onChange={(email) => updateRider(i, { email })}
+                  onPick={(c) => updateRider(i, { name: c.name, email: c.email })}
                 />
                 {riders.length > 1 && (
                   <button type="button" className="text-red-400 hover:underline" onClick={() => setRiders(riders.filter((_, j) => j !== i))}>
