@@ -4,6 +4,8 @@ import { supabase } from '../lib/supabaseClient';
 import { Button } from '../components/ui/button';
 import OrganizationSelect, { useSelectedOrganization } from '../components/dashboard/OrganizationSelect';
 import { inputClass } from '../lib/adminApi';
+import CustomerInput from '../components/CustomerInput';
+import { useKnownCustomers } from '../lib/knownCustomers';
 import { OrganizationCatalog, offeredLessons, useOrganizationCatalog } from '../lib/organizationCatalog';
 
 interface BuyerRule {
@@ -59,6 +61,7 @@ function CheckPaymentRules({ catalog, organizationId }: { catalog: OrganizationC
   const [lessonIds, setLessonIds] = useState<Set<string>>(new Set());
   const [packageIds, setPackageIds] = useState<Set<string>>(new Set());
   const [buyers, setBuyers] = useState<BuyerRule[]>([]);
+  const customers = useKnownCustomers(organizationId);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string }>();
@@ -85,8 +88,8 @@ function CheckPaymentRules({ catalog, organizationId }: { catalog: OrganizationC
     update(next);
   };
 
-  function updateBuyer(index: number, field: keyof BuyerRule, value: string) {
-    setBuyers((prev) => prev.map((b, i) => (i === index ? { ...b, [field]: value } : b)));
+  function updateBuyer(index: number, change: Partial<BuyerRule>) {
+    setBuyers((prev) => prev.map((b, i) => (i === index ? { ...b, ...change } : b)));
   }
 
   async function save() {
@@ -161,16 +164,27 @@ function CheckPaymentRules({ catalog, organizationId }: { catalog: OrganizationC
         <p className="text-sm text-gray-400 mb-3">Fill in a name, an email, or both. With both, the buyer must match both.</p>
         {buyers.map((b, i) => (
           <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center mb-2">
-            <input className={inputClass} placeholder="Buyer name" aria-label="Buyer name" value={b.name} onChange={(e) => updateBuyer(i, 'name', e.target.value)} />
-            <input
-              type="email"
+            <CustomerInput
+              field="name"
+              className={inputClass}
+              placeholder="Buyer name"
+              aria-label="Buyer name"
+              customers={customers}
+              value={b.name}
+              onChange={(name) => updateBuyer(i, { name })}
+              onPick={(c) => updateBuyer(i, { name: c.name, email: c.email })}
+            />
+            <CustomerInput
+              field="email"
               className={inputClass}
               placeholder="Buyer email"
               aria-label="Buyer email"
+              customers={customers}
               value={b.email}
-              onChange={(e) => updateBuyer(i, 'email', e.target.value)}
+              onChange={(email) => updateBuyer(i, { email })}
+              onPick={(c) => updateBuyer(i, { name: c.name, email: c.email })}
             />
-            <input className={inputClass} placeholder="Note (optional)" aria-label="Note" value={b.note} onChange={(e) => updateBuyer(i, 'note', e.target.value)} />
+            <input className={inputClass} placeholder="Note (optional)" aria-label="Note" value={b.note} onChange={(e) => updateBuyer(i, { note: e.target.value })} />
             <button
               type="button"
               className="text-sm text-gray-400 hover:text-red-500 justify-self-start px-1"

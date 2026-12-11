@@ -2,6 +2,8 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button } from '../components/ui/button';
 import OrganizationSelect, { useSelectedOrganization } from '../components/dashboard/OrganizationSelect';
 import { callAdmin, centsToDollars, dollarsToCents, inputClass } from '../lib/adminApi';
+import CustomerInput from '../components/CustomerInput';
+import { KnownCustomer, useKnownCustomers } from '../lib/knownCustomers';
 
 // Coupons: codes customers enter at checkout for money off (migration
 // coupons, manage-coupons). For org admins (their own organization) and site
@@ -401,6 +403,17 @@ function CouponEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const customers = useKnownCustomers(organizationId);
+  const [customerSearch, setCustomerSearch] = useState('');
+  // A picked customer's email joins the list, once.
+  function addCustomer(c: KnownCustomer) {
+    setCustomerSearch('');
+    setForm((f) => {
+      const listed = f.customer_emails.split(/[\s,;]+/).filter(Boolean);
+      if (listed.some((e) => e.toLowerCase() === c.email.toLowerCase())) return f;
+      return { ...f, customer_emails: [...listed, c.email].join('\n') };
+    });
+  }
 
   // What can be picked: this organization's packages, events and coaches (or
   // every organization's, for an every-organization coupon), and the lessons
@@ -660,6 +673,20 @@ function CouponEditor({
           />
           <span className="text-xs text-gray-400">Matched against the buyer's email. Anyone else is told the code isn't valid.</span>
         </label>
+        {customers.length > 0 && (
+          <label className="grid gap-1 text-sm">
+            <span>Add a customer</span>
+            <CustomerInput
+              field="name"
+              className={inputClass}
+              placeholder="Pick a customer to add their email"
+              customers={customers}
+              value={customerSearch}
+              onChange={setCustomerSearch}
+              onPick={addCustomer}
+            />
+          </label>
+        )}
       </Section>
 
       <Section title="When and how often" hint="Dates are in the organization's timezone, and both days count.">

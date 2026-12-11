@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { callAdmin, centsToDollars } from '../lib/adminApi';
 import { CalendarEvent, dayIn, eventWhen, loadCalendarEvents } from '../lib/invoices';
+import { findCustomerByEmail, KnownCustomer, useKnownCustomers } from '../lib/knownCustomers';
+import CustomerInput from '../components/CustomerInput';
 
 // New Invoice: a provider schedules sessions for a customer and bills them
 // (manage-invoices, migration provider_invoices). Sessions come from events
@@ -96,6 +98,8 @@ export default function NewInvoice() {
   const [manualTime, setManualTime] = useState('10:00');
 
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
+  // Existing customers to pick from; a new one can still be typed in.
+  const knownCustomers = useKnownCustomers();
   const [ridersAreCustomer, setRidersAreCustomer] = useState(true);
   const [riders, setRiders] = useState<Rider[]>([{ name: '', email: '' }]);
   const [notes, setNotes] = useState('');
@@ -113,6 +117,14 @@ export default function NewInvoice() {
       })
       .catch((e) => setLoadError((e as Error).message));
   }, []);
+
+  const existingCustomer = findCustomerByEmail(knownCustomers, customer.email);
+
+  // Picking a suggestion fills in the rest.
+  const pickCustomer = (picked: KnownCustomer) =>
+    setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
+  const updateRider = (index: number, change: Partial<Rider>) =>
+    setRiders(riders.map((x, j) => (j === index ? { ...x, ...change } : x)));
 
   const provider = options?.providers.find((p) => p.id === providerId);
   const timezone = provider?.timezone ?? 'UTC';
@@ -542,17 +554,36 @@ export default function NewInvoice() {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Name</span>
-            <input className="border rounded px-3 py-2 min-w-0" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
+            <CustomerInput
+              field="name"
+              className="border rounded px-3 py-2 min-w-0"
+              customers={knownCustomers}
+              value={customer.name}
+              onChange={(name) => setCustomer({ ...customer, name })}
+              onPick={pickCustomer}
+            />
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Email</span>
-            <input type="email" className="border rounded px-3 py-2 min-w-0" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} />
+            <CustomerInput
+              field="email"
+              className="border rounded px-3 py-2 min-w-0"
+              customers={knownCustomers}
+              value={customer.email}
+              onChange={(email) => setCustomer({ ...customer, email })}
+              onPick={pickCustomer}
+            />
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Phone (optional)</span>
             <input type="tel" className="border rounded px-3 py-2 min-w-0" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
           </label>
         </div>
+        {customer.email.trim() && (
+          <p className="text-xs text-gray-400 -mt-1">
+            {existingCustomer ? `Existing customer: ${existingCustomer.name}` : 'New customer: they will be added when the invoice is created.'}
+          </p>
+        )}
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={ridersAreCustomer} onChange={(e) => setRidersAreCustomer(e.target.checked)} />
           The customer is the only rider
@@ -562,20 +593,25 @@ export default function NewInvoice() {
             <span className="text-gray-400">Riders in every session</span>
             {riders.map((r, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <input
+                <CustomerInput
+                  field="name"
                   className="border rounded px-3 py-2 min-w-0 flex-1"
-                  placeholder="Name"
+                  placeholder={knownCustomers.length ? 'Name: pick a customer or type a new one' : 'Name'}
                   aria-label={`Rider ${i + 1} name`}
+                  customers={knownCustomers}
                   value={r.name}
-                  onChange={(e) => setRiders(riders.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                  onChange={(name) => updateRider(i, { name })}
+                  onPick={(c) => updateRider(i, { name: c.name, email: c.email })}
                 />
-                <input
-                  type="email"
+                <CustomerInput
+                  field="email"
                   className="border rounded px-3 py-2 min-w-0 flex-1"
                   placeholder="Email"
                   aria-label={`Rider ${i + 1} email`}
+                  customers={knownCustomers}
                   value={r.email}
-                  onChange={(e) => setRiders(riders.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))}
+                  onChange={(email) => updateRider(i, { email })}
+                  onPick={(c) => updateRider(i, { name: c.name, email: c.email })}
                 />
                 {riders.length > 1 && (
                   <button type="button" className="text-red-400 hover:underline" onClick={() => setRiders(riders.filter((_, j) => j !== i))}>

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import OrganizationSelect, { useSelectedOrganization } from '../components/dashboard/OrganizationSelect';
 import { callAdmin, centsToDollars, dollarsToCents, inputClass } from '../lib/adminApi';
+import CustomerInput from '../components/CustomerInput';
+import { useKnownCustomers } from '../lib/knownCustomers';
 import {
   CatalogPackage,
   OrganizationCatalog,
@@ -340,6 +342,9 @@ function PackageEditor({
   onDone: (message: string) => void;
 }) {
   const offered = offeredLessons(catalog, organizationId, true);
+  const customers = useKnownCustomers(organizationId);
+  const updateAccess = (index: number, change: Partial<AccessRule>) =>
+    setForm((prev) => ({ ...prev, access: prev.access.map((a, j) => (j === index ? { ...a, ...change } : a)) }));
   // Lessons already in the package stay listed even if no longer offered, so
   // they can be seen and removed.
   const choices = [
@@ -557,27 +562,32 @@ function PackageEditor({
             </p>
             {form.access.map((rule, i) => (
               <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center">
-                <input
+                <CustomerInput
+                  field="name"
                   className={inputClass}
                   placeholder="Customer name"
                   aria-label="Customer name"
+                  customers={customers}
                   value={rule.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, access: prev.access.map((a, j) => (j === i ? { ...a, name: e.target.value } : a)) }))}
+                  onChange={(name) => updateAccess(i, { name })}
+                  onPick={(c) => updateAccess(i, { name: c.name, email: c.email })}
                 />
-                <input
-                  type="email"
+                <CustomerInput
+                  field="email"
                   className={inputClass}
                   placeholder="Customer email"
                   aria-label="Customer email"
+                  customers={customers}
                   value={rule.email}
-                  onChange={(e) => setForm((prev) => ({ ...prev, access: prev.access.map((a, j) => (j === i ? { ...a, email: e.target.value } : a)) }))}
+                  onChange={(email) => updateAccess(i, { email })}
+                  onPick={(c) => updateAccess(i, { name: c.name, email: c.email })}
                 />
                 <input
                   className={inputClass}
                   placeholder="Note (optional)"
                   aria-label="Note"
                   value={rule.note}
-                  onChange={(e) => setForm((prev) => ({ ...prev, access: prev.access.map((a, j) => (j === i ? { ...a, note: e.target.value } : a)) }))}
+                  onChange={(e) => updateAccess(i, { note: e.target.value })}
                 />
                 <button
                   type="button"

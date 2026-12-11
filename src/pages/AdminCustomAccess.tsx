@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { Button } from '../components/ui/button';
 import { inputClass } from '../lib/adminApi';
+import CustomerInput from '../components/CustomerInput';
+import { useKnownCustomers } from '../lib/knownCustomers';
 
 interface AccessRule {
   name: string;
@@ -98,6 +100,7 @@ function LessonRules({ lesson }: { lesson: RestrictedLesson }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string }>();
+  const customers = useKnownCustomers();
 
   useEffect(() => {
     supabase
@@ -112,9 +115,9 @@ function LessonRules({ lesson }: { lesson: RestrictedLesson }) {
       });
   }, [lesson.id]);
 
-  function update(index: number, field: keyof AccessRule, value: string) {
+  function update(index: number, change: Partial<AccessRule>) {
     setStatus(undefined);
-    setRules((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+    setRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...change } : r)));
   }
 
   async function save() {
@@ -144,16 +147,27 @@ function LessonRules({ lesson }: { lesson: RestrictedLesson }) {
       </p>
       {rules.map((rule, i) => (
         <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center mb-2">
-          <input className={inputClass} placeholder="Customer name" aria-label="Customer name" value={rule.name} onChange={(e) => update(i, 'name', e.target.value)} />
-          <input
-            type="email"
+          <CustomerInput
+            field="name"
+            className={inputClass}
+            placeholder="Customer name"
+            aria-label="Customer name"
+            customers={customers}
+            value={rule.name}
+            onChange={(name) => update(i, { name })}
+            onPick={(c) => update(i, { name: c.name, email: c.email })}
+          />
+          <CustomerInput
+            field="email"
             className={inputClass}
             placeholder="Customer email"
             aria-label="Customer email"
+            customers={customers}
             value={rule.email}
-            onChange={(e) => update(i, 'email', e.target.value)}
+            onChange={(email) => update(i, { email })}
+            onPick={(c) => update(i, { name: c.name, email: c.email })}
           />
-          <input className={inputClass} placeholder="Note (optional)" aria-label="Note" value={rule.note} onChange={(e) => update(i, 'note', e.target.value)} />
+          <input className={inputClass} placeholder="Note (optional)" aria-label="Note" value={rule.note} onChange={(e) => update(i, { note: e.target.value })} />
           <button
             type="button"
             className="text-sm text-gray-400 hover:text-red-500 justify-self-start px-1"

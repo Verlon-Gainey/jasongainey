@@ -221,6 +221,48 @@ Deno.serve(async (req) => {
     });
   }
 
+  // The customers this login may pick wherever the dashboard asks who a
+  // customer is (New Invoice, access lists, coupons): the same people the
+  // Customers page lists, scoped to the provider's organization, with the
+  // phone from their most recent order where one was given. A site admin sees
+  // everyone, or one organization's customers when a page names it.
+  if (body.action === 'customers') {
+    const organizationId =
+      staff.organizationId ?? (typeof body.organization_id === 'string' && body.organization_id ? body.organization_id : null);
+    const { data: people, error } = await supabase.rpc('people_directory', {
+      p_search: null,
+      p_organization_id: organizationId,
+    });
+    if (error) return jsonError(error.message, 500);
+
+    const byEmail = new Map<string, { name: string; email: string; phone: string | null }>();
+    for (const person of (people ?? []) as { display_name: string | null; email: string | null }[]) {
+      const email = person.email?.trim();
+      const name = person.display_name?.trim();
+      if (!email || !name || byEmail.has(email.toLowerCase())) continue;
+      byEmail.set(email.toLowerCase(), { name, email, phone: null });
+    }
+
+    if (byEmail.size > 0) {
+      const { data: customers } = await supabase
+        .from('customers')
+        .select('email, phone, orders(billing_phone, created_at)')
+        .in('email', [...byEmail.values()].map((c) => c.email));
+      for (const customer of (customers ?? []) as any[]) {
+        const entry = byEmail.get(String(customer.email ?? '').toLowerCase());
+        if (!entry) continue;
+        const latest = [...(customer.orders ?? [])]
+          .filter((o: any) => o.billing_phone)
+          .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+        entry.phone = latest?.billing_phone ?? customer.phone ?? entry.phone;
+      }
+    }
+
+    return jsonSuccess({
+      customers: [...byEmail.values()].sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email)),
+    });
+  }
+
   if (body.action === 'calendar_events') {
     const provider = await providerInScope(staff, body.provider_id);
     if (!provider) return jsonError('Provider not found', 404);
