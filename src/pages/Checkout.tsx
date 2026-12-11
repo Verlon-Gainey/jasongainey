@@ -362,6 +362,26 @@ export default function Checkout() {
     let heldOrderId: string | undefined;
 
     try {
+      // A Stripe card is checked before the order is made, so incomplete or
+      // invalid card details (a missing ZIP, a mistyped number) are caught
+      // here and don't leave a failed order behind. Nothing is charged yet.
+      let stripePaymentMethodId: string | undefined;
+      if (provider === 'stripe' && !free) {
+        stripePaymentMethodId = await stripeFieldsRef.current!.createPaymentMethod({
+          name: `${b.first_name} ${b.last_name}`,
+          email: b.email,
+          phone: b.phone,
+          address: {
+            line1: b.address_line1,
+            line2: b.address_line2 || undefined,
+            city: b.city,
+            state: b.state,
+            postal_code: b.postal_code,
+            country: b.country,
+          },
+        });
+      }
+
       const { data: held, error: holdError } = await supabase.functions.invoke('checkout', {
         body: {
           action: 'create',
@@ -394,21 +414,10 @@ export default function Checkout() {
       let paymentTransactionId: string | undefined;
 
       if (payments?.card?.type === 'stripe') {
-        // The card first: the server asks Stripe what kind it is, adds any
-        // card fee to the order, and the charge is for that total.
-        const paymentMethodId = await stripeFieldsRef.current!.createPaymentMethod({
-          name: `${b.first_name} ${b.last_name}`,
-          email: b.email,
-          phone: b.phone,
-          address: {
-            line1: b.address_line1,
-            line2: b.address_line2 || undefined,
-            city: b.city,
-            state: b.state,
-            postal_code: b.postal_code,
-            country: b.country,
-          },
-        });
+        // The card checked above: the server asks Stripe what kind it is,
+        // adds any card fee to the order, and the charge is for that total.
+        if (!stripePaymentMethodId) throw new Error('Card payments are not available for this order.');
+        const paymentMethodId = stripePaymentMethodId;
         const { data: intent, error: intentError } = await supabase.functions.invoke(
           'stripe-create-payment-intent',
           {
