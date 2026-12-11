@@ -24,6 +24,7 @@ import { getAuthContext } from '../_shared/auth.ts';
 import { getStaffAccess } from '../_shared/staffAccess.ts';
 import { recordAuditEvent } from '../_shared/audit.ts';
 import { sendEmail, escapeHtml } from '../_shared/email.ts';
+import { notifyProviders } from '../_shared/providerNotices.ts';
 import { lessonLabel } from '../_shared/lessonLabel.ts';
 
 const supabase = createClient(
@@ -51,7 +52,7 @@ Deno.serve(async (req) => {
     .select(
       `id, starts_at, provider_id, needs_provider_approval, services(name), bike_types(name), locations(name),
        providers(name, timezone, organization_id),
-       order_items!bookings_order_item_id_fkey(orders(order_number, customers(name, email)))`,
+       order_items!bookings_order_item_id_fkey(orders(id, order_number, customers(name, email)))`,
     )
     .eq('id', booking_id)
     .maybeSingle();
@@ -73,12 +74,13 @@ Deno.serve(async (req) => {
   const customer = order?.customers;
   const coachName = b.providers?.name ?? 'Your coach';
 
+  let customerEmailStatus: 'sent' | 'failed' | null = null;
   if (customer?.email) {
     const html =
       `<p>${escapeHtml(coachName)} has approved <strong>${escapeHtml(lessonName)}</strong> on ${escapeHtml(when)}` +
       `${b.locations?.name ? ` at ${escapeHtml(b.locations.name)}` : ''}. Your booking is accepted.</p>` +
       (order?.order_number ? `<p>Order #${order.order_number}.</p>` : '');
-    await sendEmail(supabase, {
+    customerEmailStatus = await sendEmail(supabase, {
       to: customer.email,
       recipientName: customer.name,
       subject: `Approved: ${lessonName}`,
@@ -89,6 +91,18 @@ Deno.serve(async (req) => {
       organizationId: b.providers?.organization_id,
     });
   }
+
+  await notifyProviders(supabase, {
+    providerIds: [b.provider_id],
+    orderId: order?.id ?? null,
+    subject: `You approved ${lessonName}${customer?.name ? ` for ${customer.name}` : ''}`,
+    headline:
+      `You approved ${lessonName} on ${when}${b.locations?.name ? ` at ${b.locations.name}` : ''}.` +
+      (customer?.email ? ` ${customer.name || 'The customer'} has been told the booking is accepted.` : ''),
+    label: 'Booking Approved',
+    organizationId: b.providers?.organization_id,
+    customerEmailStatus,
+  });
 
   await recordAuditEvent(supabase, {
     event_type: 'order_change',

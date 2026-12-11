@@ -25,6 +25,7 @@ import { getAuthContext } from '../_shared/auth.ts';
 import { getStaffAccess } from '../_shared/staffAccess.ts';
 import { recordAuditEvent } from '../_shared/audit.ts';
 import { sendEmail, escapeHtml } from '../_shared/email.ts';
+import { notifyProviders } from '../_shared/providerNotices.ts';
 import { getSiteUrl } from '../_shared/siteUrl.ts';
 import { lessonLabel } from '../_shared/lessonLabel.ts';
 
@@ -61,7 +62,7 @@ Deno.serve(async (req) => {
     .select(
       `id, status, price_cents, rider_name, rider_email, requested_by_name, requested_by_email,
        bookings(id, starts_at, provider_id, services(name), bike_types(name), providers(name, timezone, organization_id),
-         order_items!bookings_order_item_id_fkey(orders(order_number)))`,
+         order_items!bookings_order_item_id_fkey(orders(id, order_number)))`,
     )
     .eq('id', request_id)
     .maybeSingle();
@@ -106,7 +107,7 @@ Deno.serve(async (req) => {
       `<p>Nothing has been charged.</p>`;
   const text = body.replace(/<[^>]+>/g, '');
 
-  await sendEmail(supabase, {
+  const customerEmailStatus = await sendEmail(supabase, {
     to: request.requested_by_email,
     recipientName: request.requested_by_name,
     subject,
@@ -115,6 +116,22 @@ Deno.serve(async (req) => {
     emailType: 'seat_request_decided',
     label: approve ? 'Seat Request Approved' : 'Seat Request Declined',
     organizationId: booking.providers.organization_id,
+  });
+
+  await notifyProviders(supabase, {
+    providerIds: [booking.provider_id],
+    orderId: booking?.order_items?.orders?.id ?? null,
+    subject: `You ${approve ? 'approved' : 'declined'} an extra rider on ${lessonName}`,
+    headline: approve
+      ? `You approved ${request.rider_name} joining ${lessonName} on ${when}. ${request.requested_by_name || 'The customer'} has been asked to pay ${money(request.price_cents)} for the seat, which isn't held until it's paid.`
+      : `You declined ${request.rider_name} joining ${lessonName} on ${when}. ${request.requested_by_name || 'The customer'} has been told.`,
+    details: [
+      ['Requested by', `${request.requested_by_name ?? ''} <${request.requested_by_email}>`.trim()],
+      ...(reason ? [['Your reason', String(reason)] as [string, string]] : []),
+    ],
+    label: approve ? 'Seat Request Approved' : 'Seat Request Declined',
+    organizationId: booking.providers.organization_id,
+    customerEmailStatus,
   });
 
   await recordAuditEvent(supabase, {

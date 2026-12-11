@@ -17,6 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsResponse, jsonError, jsonSuccess } from '../_shared/http.ts';
 import { getSiteUrl } from '../_shared/siteUrl.ts';
 import { escapeHtml, sendEmail } from '../_shared/email.ts';
+import { notifyProviders } from '../_shared/providerNotices.ts';
 import { getOrganizationDetails, getSiteSettings, signoffLines } from '../_shared/siteSettings.ts';
 
 const supabase = createClient(
@@ -176,6 +177,19 @@ Deno.serve(async (req) => {
     });
     if (status === 'sent') sent++;
     else failed++;
+  }
+
+  if (recipients.length > 0) {
+    const names = recipients.map((r) => r.name || r.email).join(', ');
+    await notifyProviders(supabase, {
+      orderId: auditOrderId,
+      subject: `Required forms sent to ${names}`,
+      headline:
+        `The required forms were emailed to ${names}, so they can sign before the session.` +
+        (failed ? ` ${failed} of those emails couldn't be delivered: please make sure they get the forms.` : ''),
+      label: 'Required Forms',
+      organizationId,
+    });
   }
 
   return jsonSuccess({ sent, failed });

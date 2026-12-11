@@ -17,6 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsResponse, jsonError, jsonSuccess } from '../_shared/http.ts';
 import { getSiteUrl } from '../_shared/siteUrl.ts';
 import { escapeHtml, sendEmail } from '../_shared/email.ts';
+import { notifyProviders } from '../_shared/providerNotices.ts';
 import { getOrganizationDetails, getSiteSettings, organizationOfOrder } from '../_shared/siteSettings.ts';
 import { lessonLabel } from '../_shared/lessonLabel.ts';
 
@@ -454,6 +455,15 @@ Deno.serve(async (req) => {
     orderId: o.id,
     organizationId,
     extraDetails: { order_number: o.order_number },
+  });
+
+  await notifyProviders(supabase, {
+    orderId: o.id,
+    subject: `New order #${o.order_number} from ${fullName || 'a customer'}`,
+    headline: `${fullName || 'A customer'} placed order #${o.order_number}. Here's what they ordered and how to reach them.`,
+    label: 'New Order',
+    organizationId,
+    customerEmailStatus: status,
   });
 
   return jsonSuccess({ status });

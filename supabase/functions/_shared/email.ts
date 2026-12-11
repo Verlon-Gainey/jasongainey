@@ -30,7 +30,8 @@ export type EmailType =
   | 'commission_approval'
   | 'commission_report'
   | 'commission_invoice'
-  | 'invoice';
+  | 'invoice'
+  | 'provider_notice';
 
 // Anything from a form (names, addresses, notes) must be escaped before it
 // goes into an HTML email.

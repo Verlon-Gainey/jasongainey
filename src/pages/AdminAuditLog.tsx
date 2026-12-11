@@ -74,6 +74,7 @@ const EMAIL_TYPE_LABELS: Record<string, string> = {
   order_cancelled: 'Order Cancelled',
   invoice: 'Invoice',
   provider_invite: 'Provider Invite',
+  provider_notice: 'Provider Notice',
   coach_invite: 'Coach Invite', // sent before coaches became providers
 };
 const PAYMENT_LABELS: Record<string, string> = {
