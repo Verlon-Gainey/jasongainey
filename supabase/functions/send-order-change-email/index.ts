@@ -13,6 +13,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsResponse, jsonError, jsonSuccess } from '../_shared/http.ts';
 import { getSiteUrl } from '../_shared/siteUrl.ts';
 import { escapeHtml, sendEmail } from '../_shared/email.ts';
+import { notifyProviders } from '../_shared/providerNotices.ts';
 import { getSiteSettings, organizationOfOrder } from '../_shared/siteSettings.ts';
 import { lessonLabel } from '../_shared/lessonLabel.ts';
 
@@ -237,6 +238,22 @@ ${
     orderId: o.id,
     organizationId: organizationOfOrder(o),
     extraDetails: { order_number: o.order_number },
+  });
+
+  const customerName = fullName || 'the customer';
+  await notifyProviders(supabase, {
+    orderId: o.id,
+    subject: `Order #${o.order_number} ${cancelled ? 'cancelled' : 'updated'}`,
+    headline: cancelled
+      ? `Order #${o.order_number} for ${customerName} has been cancelled, and they've been told.`
+      : `Order #${o.order_number} for ${customerName} has been changed, and they've been told.`,
+    details: [
+      ...changes.map((c): [string, string] => [`Changed: ${c.field}`, `${valueText(c.from)} → ${valueText(c.to)}`]),
+      ...(message ? [['Message to the customer', String(message)] as [string, string]] : []),
+    ],
+    label: cancelled ? 'Order Cancelled' : 'Order Updated',
+    organizationId: organizationOfOrder(o),
+    customerEmailStatus: status,
   });
 
   return jsonSuccess({ status });

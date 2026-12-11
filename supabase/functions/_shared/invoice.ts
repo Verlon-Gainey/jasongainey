@@ -8,6 +8,7 @@
 
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { escapeHtml, sendEmail } from './email.ts';
+import { notifyProviders } from './providerNotices.ts';
 import { getOrganizationDetails, getSiteSettings, signoffLines } from './siteSettings.ts';
 import { getSiteUrl } from './siteUrl.ts';
 import { lessonLabel } from './lessonLabel.ts';
@@ -232,7 +233,7 @@ ${organization?.contact_email ? `<p style="margin:0 0 24px;">Questions? Reply to
     ...signoff,
   ].join('\n');
 
-  return sendEmail(supabase, {
+  const status = await sendEmail(supabase, {
     to: invoice.customer.email,
     recipientName: invoice.customer.name || null,
     subject,
@@ -244,4 +245,16 @@ ${organization?.contact_email ? `<p style="margin:0 0 24px;">Questions? Reply to
     organizationId: invoice.organization_id,
     extraDetails: { order_number: invoice.order_number, amount_due_cents: invoice.amount_due_cents },
   });
+
+  await notifyProviders(supabase, {
+    orderId: invoice.order_id,
+    subject: `Invoice for order #${invoice.order_number} sent to ${invoice.customer.name || invoice.customer.email}`,
+    headline:
+      `An invoice for ${money(invoice.amount_due_cents)} was emailed to ${invoice.customer.name || invoice.customer.email}, with a link to pay it.`,
+    label: 'Invoice',
+    organizationId: invoice.organization_id,
+    customerEmailStatus: status,
+  });
+
+  return status;
 }
