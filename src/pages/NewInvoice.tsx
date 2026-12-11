@@ -39,6 +39,12 @@ interface Session {
   bike_type_id: string;
 }
 
+interface KnownCustomer {
+  name: string;
+  email: string;
+  phone: string | null;
+}
+
 interface Rider {
   name: string;
   email: string;
@@ -96,6 +102,8 @@ export default function NewInvoice() {
   const [manualTime, setManualTime] = useState('10:00');
 
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
+  // Existing customers to pick from; a new one can still be typed in.
+  const [knownCustomers, setKnownCustomers] = useState<KnownCustomer[]>([]);
   const [ridersAreCustomer, setRidersAreCustomer] = useState(true);
   const [riders, setRiders] = useState<Rider[]>([{ name: '', email: '' }]);
   const [notes, setNotes] = useState('');
@@ -112,7 +120,32 @@ export default function NewInvoice() {
         setProviderId((own ?? loaded.providers[0])?.id ?? '');
       })
       .catch((e) => setLoadError((e as Error).message));
+    // Without the list the fields still take a new customer, so a failure here
+    // isn't worth stopping the page for.
+    callAdmin<{ customers: KnownCustomer[] }>('manage-invoices', { action: 'customers' })
+      .then((loaded) => setKnownCustomers(loaded.customers))
+      .catch(() => setKnownCustomers([]));
   }, []);
+
+  const customerLabel = (c: KnownCustomer) => `${c.name} <${c.email}>`;
+  const knownByEmail = (email: string) =>
+    knownCustomers.find((c) => c.email.toLowerCase() === email.trim().toLowerCase());
+  const existingCustomer = customer.email.trim() ? knownByEmail(customer.email) : undefined;
+
+  // Picking a suggestion fills in the rest; anything else is typed as is.
+  function chooseByName(value: string) {
+    const picked = knownCustomers.find((c) => customerLabel(c) === value);
+    if (picked) setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
+    else setCustomer({ ...customer, name: value });
+  }
+  function chooseByEmail(value: string) {
+    const picked = knownByEmail(value);
+    if (picked && picked.email === value) {
+      setCustomer({ name: picked.name, email: picked.email, phone: picked.phone ?? customer.phone });
+    } else {
+      setCustomer({ ...customer, email: value });
+    }
+  }
 
   const provider = options?.providers.find((p) => p.id === providerId);
   const timezone = provider?.timezone ?? 'UTC';
@@ -542,17 +575,46 @@ export default function NewInvoice() {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Name</span>
-            <input className="border rounded px-3 py-2 min-w-0" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
+            <input
+              className="border rounded px-3 py-2 min-w-0"
+              list="invoice-customer-names"
+              autoComplete="off"
+              placeholder={knownCustomers.length ? 'Pick a customer or type a new one' : undefined}
+              value={customer.name}
+              onChange={(e) => chooseByName(e.target.value)}
+            />
+            <datalist id="invoice-customer-names">
+              {knownCustomers.map((c) => (
+                <option key={c.email} value={customerLabel(c)} />
+              ))}
+            </datalist>
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Email</span>
-            <input type="email" className="border rounded px-3 py-2 min-w-0" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} />
+            <input
+              type="email"
+              className="border rounded px-3 py-2 min-w-0"
+              list="invoice-customer-emails"
+              autoComplete="off"
+              value={customer.email}
+              onChange={(e) => chooseByEmail(e.target.value)}
+            />
+            <datalist id="invoice-customer-emails">
+              {knownCustomers.map((c) => (
+                <option key={c.email} value={c.email} label={c.name} />
+              ))}
+            </datalist>
           </label>
           <label className="grid gap-1 content-start">
             <span className="text-gray-400">Phone (optional)</span>
             <input type="tel" className="border rounded px-3 py-2 min-w-0" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
           </label>
         </div>
+        {customer.email.trim() && (
+          <p className="text-xs text-gray-400 -mt-1">
+            {existingCustomer ? `Existing customer: ${existingCustomer.name}` : 'New customer: they will be added when the invoice is created.'}
+          </p>
+        )}
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={ridersAreCustomer} onChange={(e) => setRidersAreCustomer(e.target.checked)} />
           The customer is the only rider
