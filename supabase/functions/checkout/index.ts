@@ -547,6 +547,9 @@ async function createServiceCheckout(
       provider_id: item.provider_id,
       quantity: item.quantity ?? 1,
       profile_id: auth.role === 'customer' ? auth.userId : null,
+      // Whoever is signed in, for an invitation-only service granted to
+      // their account rather than to the billing name.
+      account_id: auth.userId,
       payment_provider: body.payment_provider,
       buyer: { name: buyer.name, email: buyer.email, phone: buyer.phone ?? null },
       billing: body.billing ?? {},
