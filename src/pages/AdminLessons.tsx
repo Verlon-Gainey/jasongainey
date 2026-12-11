@@ -23,6 +23,17 @@ interface Lesson {
   blocked_from_deleting: string | null;
   location_ids: string[];
   offerings: { organization_id: string; price_cents: number; active: boolean }[];
+  // Provider records providing it (provider_services).
+  provider_ids: string[];
+}
+
+// One provider record: a person has one per organization they work for.
+interface ProviderRecord {
+  id: string;
+  name: string;
+  active: boolean;
+  organization_id: string | null;
+  type_ids: string[];
 }
 
 // A category (lesson_categories), inside one service category.
@@ -59,7 +70,12 @@ interface CatalogData {
   categories: LessonCategory[];
   locations: Location[];
   organizations: { id: string; name: string }[];
+  providers: ProviderRecord[];
+  provider_types: { id: string; name: string; name_plural: string }[];
 }
+
+// The Category select's choice for making a new one.
+const NEW_CATEGORY = 'new';
 
 // Services: the shared catalog, grouped by service category (Lessons,
 // Painting, …). Each service has a default price and organizations choose
@@ -105,8 +121,9 @@ export default function AdminLessons() {
         <h1 className="text-xl font-semibold">Services</h1>
       </div>
       <p className="text-sm text-gray-400 mb-6">
-        The catalog shared by every organization, by service category. Service categories and their categories, and
-        the settings that decide how their services behave, are on{' '}
+        The catalog shared by every organization, by service category. Each service is set up here in one go: its
+        category (choose one or make a new one), the organizations offering it and the providers providing it.
+        Service categories, and the settings that decide how their services behave, are on{' '}
         <Link to="/admin/lesson-categories" className="text-brand-gold hover:underline">Categories</Link>. Where
         organizations set their own price, they do it on Service Pricing. For scheduled services, each location's
         services and bike types are set together on{' '}
@@ -125,26 +142,18 @@ export default function AdminLessons() {
       <div className="grid gap-10">
         {data?.service_categories.map((serviceCategory) => {
           const inGroup = data.lessons.filter((l) => l.service_category_id === serviceCategory.id);
-          const hasCategory = data.categories.some((c) => c.service_category_id === serviceCategory.id);
           return (
             <section key={serviceCategory.id} aria-label={serviceCategory.name}>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 className="text-lg font-semibold">{serviceCategory.name}</h2>
-                {hasCategory ? (
-                  <Button
-                    onClick={() => {
-                      setNotice(undefined);
-                      setEditing(`new:${serviceCategory.id}`);
-                    }}
-                  >
-                    + Add {serviceCategory.item_singular.toLowerCase()}
-                  </Button>
-                ) : (
-                  <span className="text-xs text-gray-400">
-                    Add a category to it on{' '}
-                    <Link to="/admin/lesson-categories" className="text-brand-gold hover:underline">Categories</Link> first.
-                  </span>
-                )}
+                <Button
+                  onClick={() => {
+                    setNotice(undefined);
+                    setEditing(`new:${serviceCategory.id}`);
+                  }}
+                >
+                  + Add {serviceCategory.item_singular.toLowerCase()}
+                </Button>
               </div>
               {editing === `new:${serviceCategory.id}` && (
                 <LessonEditor data={data} serviceCategory={serviceCategory} onCancel={() => setEditing(undefined)} onSaved={saved} />
@@ -204,6 +213,13 @@ function ServiceCard({
     return <LessonEditor data={data} serviceCategory={serviceCategory} lesson={lesson} onCancel={onCancel} onSaved={onSaved} />;
   }
   const offered = lesson.offerings.filter((o) => o.active);
+  const providerById = new Map(data.providers.map((p) => [p.id, p]));
+  const providers = lesson.provider_ids
+    .map((id) => providerById.get(id))
+    .filter((p): p is ProviderRecord => !!p)
+    .map((p) => (data.organizations.length > 1 ? `${p.name} (${orgNames.get(p.organization_id ?? '') ?? 'no organization'})` : p.name))
+    .sort();
+  const typeName = data.provider_types.find((t) => t.id === serviceCategory.provider_type_id)?.name_plural ?? 'providers';
   return (
     <article className="border rounded p-4 text-sm" aria-label={lesson.name}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -238,6 +254,9 @@ function ServiceCard({
               )
               .join(', ')}`}
       </div>
+      <div className="text-gray-300">
+        {providers.length === 0 ? `No ${typeName.toLowerCase()} provide it` : `Provided by ${providers.join(', ')}`}
+      </div>
       {serviceCategory.scheduled && (
         <div className="text-xs text-gray-400">
           At {lesson.location_ids.length} {lesson.location_ids.length === 1 ? 'location' : 'locations'}
@@ -268,7 +287,9 @@ function LessonEditor({
     description: lesson?.description ?? '',
     duration_minutes: String(lesson?.duration_minutes ?? 120),
     buffer_after_minutes: String(lesson?.buffer_after_minutes ?? 30),
-    category_id: lesson?.category_id ?? categories[0]?.id ?? '',
+    category_id: lesson?.category_id ?? categories[0]?.id ?? NEW_CATEGORY,
+    new_category_name: '',
+    new_category_restricted: false,
     max_riders: String(lesson?.max_riders ?? 3),
     price: centsToDollars(lesson?.price_cents ?? null),
     active: lesson?.active ?? true,
@@ -286,6 +307,8 @@ function LessonEditor({
       };
     }),
   );
+  const [providerIds, setProviderIds] = useState(() => new Set(lesson?.provider_ids ?? []));
+  const providerType = data.provider_types.find((t) => t.id === serviceCategory.provider_type_id);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const locations = useMemo(() => [...data.locations].sort((a, b) => a.name.localeCompare(b.name)), [data.locations]);
@@ -321,6 +344,11 @@ function LessonEditor({
       setError(`Enter ${badOffering.name}'s price as a dollar amount.`);
       return;
     }
+    const newCategory = form.category_id === NEW_CATEGORY;
+    if (newCategory && !form.new_category_name.trim()) {
+      setError('Name the new category.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -337,13 +365,21 @@ function LessonEditor({
                 max_riders: Number(form.max_riders),
               }
             : {}),
-          category_id: form.category_id,
+          category_id: newCategory ? null : form.category_id,
           price_cents: price,
           active: form.active,
           restricted: form.restricted,
         },
         location_ids: scheduled ? [...locationIds] : [],
         offerings: offeringPrices.map((o) => ({ organization_id: o.organization_id, offered: o.offered, price_cents: o.cents })),
+        provider_ids: [...providerIds],
+        new_category: newCategory
+          ? {
+              name: form.new_category_name,
+              restricted: form.new_category_restricted,
+              service_category_id: serviceCategory.id,
+            }
+          : undefined,
       });
       onSaved(lesson ? `Saved ${form.name.trim()}.` : `Added ${form.name.trim()}.`);
     } catch (err) {
@@ -376,12 +412,34 @@ function LessonEditor({
                 {category.restricted ? ' — restricted' : ''}
               </option>
             ))}
+            <option value={NEW_CATEGORY}>+ New category…</option>
           </select>
         </label>
         <label className="grid gap-1 text-sm">
           <span>{perOrgPricing ? 'Default price ($)' : 'Price ($)'}</span>
           <input className={inputClass} inputMode="decimal" value={form.price} onChange={set('price')} />
         </label>
+        {form.category_id === NEW_CATEGORY && (
+          <div className="grid gap-3 sm:grid-cols-2 sm:col-span-2 border-l-2 border-brand-gold/60 pl-3">
+            <label className="grid gap-1 text-sm">
+              <span>New category's name</span>
+              <input className={inputClass} value={form.new_category_name} onChange={set('new_category_name')} />
+            </label>
+            <label className="flex items-start gap-2 text-sm self-end pb-2">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={form.new_category_restricted}
+                onChange={(e) => setForm({ ...form, new_category_restricted: e.target.checked })}
+              />
+              <span>Restricted — only customers granted access see it</span>
+            </label>
+            <p className="text-xs text-gray-400 sm:col-span-2">
+              Made in {serviceCategory.name} when you save.
+              {scheduled && ' Choose which Book Now lists show it on Categories.'}
+            </p>
+          </div>
+        )}
         {scheduled && (
           <>
             <label className="grid gap-1 text-sm">
@@ -450,6 +508,15 @@ function LessonEditor({
         </div>
       </fieldset>
 
+      <ProvidersField
+        data={data}
+        offeredOrgIds={new Set(offerings.filter((o) => o.offered).map((o) => o.organization_id))}
+        providerIds={providerIds}
+        setProviderIds={setProviderIds}
+        providerType={providerType}
+        one={one}
+      />
+
       {scheduled && (
         <fieldset>
           <legend className="text-sm font-medium mb-2">Offered at</legend>
@@ -508,5 +575,89 @@ function LessonEditor({
           ))}
       </div>
     </form>
+  );
+}
+
+// Who provides the service, organization by organization. A provider record
+// belongs to one organization, so only the organizations offering the service
+// can have providers for it (as on a provider's own page); one already
+// providing stays listed after their organization stops, to be taken off.
+// Someone who isn't yet the service category's provider type is given it on
+// save.
+function ProvidersField({
+  data,
+  offeredOrgIds,
+  providerIds,
+  setProviderIds,
+  providerType,
+  one,
+}: {
+  data: CatalogData;
+  offeredOrgIds: Set<string>;
+  providerIds: Set<string>;
+  setProviderIds: (update: (prev: Set<string>) => Set<string>) => void;
+  providerType?: { id: string; name: string; name_plural: string };
+  one: string;
+}) {
+  const typeName = providerType?.name.toLowerCase() ?? 'provider';
+  const groups = data.organizations
+    .map((org) => ({
+      org,
+      offered: offeredOrgIds.has(org.id),
+      providers: data.providers
+        .filter((p) => p.organization_id === org.id && (p.active || providerIds.has(p.id)))
+        .filter((p) => offeredOrgIds.has(org.id) || providerIds.has(p.id)),
+    }))
+    .filter((g) => g.offered || g.providers.length > 0);
+
+  function toggle(id: string) {
+    setProviderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium mb-2">{providerType?.name_plural ?? 'Providers'} providing this {one}</legend>
+      {groups.length === 0 ? (
+        <p className="text-xs text-gray-400">Tick an organization above to choose its {providerType?.name_plural.toLowerCase() ?? 'providers'}.</p>
+      ) : (
+        <div className="grid gap-3">
+          {groups.map(({ org, offered, providers }) => (
+            <div key={org.id}>
+              {data.organizations.length > 1 && <div className="text-xs text-gray-400 mb-1">{org.name}</div>}
+              {providers.length === 0 ? (
+                <p className="text-xs text-gray-400">
+                  No providers at {org.name} yet. Add one on{' '}
+                  <Link to="/admin/organizations" className="text-brand-gold hover:underline">Organizations</Link>.
+                </p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {providers.map((p) => {
+                    const holdsType = !providerType || p.type_ids.includes(providerType.id);
+                    return (
+                      <label key={p.id} className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" className="mt-1" checked={providerIds.has(p.id)} onChange={() => toggle(p.id)} />
+                        <span>
+                          {p.name}
+                          {!p.active && <span className="text-xs text-gray-400"> · inactive</span>}
+                          {!offered && <span className="text-xs text-gray-400"> · {org.name} doesn't offer it</span>}
+                          {!holdsType && providerIds.has(p.id) && (
+                            <span className="text-xs text-gray-400"> · will be made a {typeName}</span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </fieldset>
   );
 }

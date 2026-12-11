@@ -21,7 +21,8 @@
 //                         whether it's scheduled), service categories,
 //                         categories (with service counts), Book Now pages
 //                         with their categories, organizations, provider
-//                         types and page templates
+//                         types, page templates and providers (each record,
+//                         with its organization and types)
 //   save_service_category — { service_category_id?, name, item_singular,
 //                         item_plural, scheduled, per_organization_pricing,
 //                         provider_type_id } scheduled can't change once it
@@ -43,7 +44,12 @@
 //   save_lesson         — { lesson: {id?, name, description, duration_minutes,
 //                         buffer_after_minutes, category_id, max_riders,
 //                         price_cents, active, restricted}, location_ids, offerings:
-//                         [{organization_id, offered, price_cents}] }
+//                         [{organization_id, offered, price_cents}], provider_ids?,
+//                         new_category?: {name, restricted} } the whole service in
+//                         one transaction (save_service): a new category in its
+//                         service category in place of category_id, and exactly
+//                         who provides it, each given the provider type if they
+//                         lack it. provider_ids left out keeps the providers.
 //   delete_lesson       — { lesson_id } only a lesson never booked, sold or
 //                         put in a package; anything else is deactivated
 //   save_category       — { category_id?, name, restricted, service_category_id }
@@ -103,7 +109,7 @@ function slugify(name: string) {
 }
 
 async function lessonSnapshot(lessonId: string) {
-  const [{ data: lesson }, { data: locations }, { data: offerings }] = await Promise.all([
+  const [{ data: lesson }, { data: locations }, { data: offerings }, { data: providers }] = await Promise.all([
     supabase
       .from('services')
       .select('name, description, duration_minutes, buffer_after_minutes, max_riders, price_cents, active, restricted, lesson_categories(name, service_categories(name, scheduled))')
@@ -111,6 +117,7 @@ async function lessonSnapshot(lessonId: string) {
       .maybeSingle(),
     supabase.from('service_locations').select('locations(name)').eq('service_id', lessonId),
     supabase.from('organization_services').select('price_cents, active, organizations(name)').eq('service_id', lessonId),
+    supabase.from('provider_services').select('providers(name, organizations(name))').eq('service_id', lessonId),
   ]);
   if (!lesson) return null;
   const category = (lesson as any).lesson_categories;
@@ -134,6 +141,9 @@ async function lessonSnapshot(lessonId: string) {
     'Offered by': (offerings ?? [])
       .filter((o: any) => o.active)
       .map((o: any) => `${o.organizations?.name} ${money(o.price_cents)}`)
+      .sort(),
+    'Provided by': (providers ?? [])
+      .map((p: any) => `${p.providers?.name} (${p.providers?.organizations?.name ?? 'no organization'})`)
       .sort(),
   } as Record<string, unknown>;
 }
@@ -205,6 +215,8 @@ Deno.serve(async (req) => {
       providerTypes,
       positions,
       pageTemplates,
+      providers,
+      providerServices,
     ] =
       await Promise.all([
         supabase
@@ -245,6 +257,11 @@ Deno.serve(async (req) => {
           .order('created_at'),
         supabase.from('provider_positions').select('provider_type_id'),
         supabase.from('page_templates').select('key, name').order('position').order('name'),
+        supabase
+          .from('providers')
+          .select('id, name, active, organization_id, provider_positions(provider_type_id)')
+          .order('name'),
+        supabase.from('provider_services').select('provider_id, service_id'),
       ]);
     const serviceLinks = serviceLocations.data ?? [];
     const coachLinks = coachLocations.data ?? [];
@@ -302,6 +319,7 @@ Deno.serve(async (req) => {
         offerings: (offerings.data ?? [])
           .filter((o) => o.service_id === s.id)
           .map(({ organization_id, price_cents, active }) => ({ organization_id, price_cents, active })),
+        provider_ids: (providerServices.data ?? []).filter((p) => p.service_id === s.id).map((p) => p.provider_id),
       })),
       service_categories: serviceCategoryRows.map((sc) => ({
         ...sc,
@@ -326,6 +344,14 @@ Deno.serve(async (req) => {
         service_category_names: serviceCategoryRows.filter((sc) => sc.provider_type_id === t.id).map((sc) => sc.name),
       })),
       page_templates: pageTemplates.data ?? [],
+      // Every provider record (one per organization a person works for).
+      providers: (providers.data ?? []).map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        active: p.active,
+        organization_id: p.organization_id,
+        type_ids: (p.provider_positions ?? []).map((x: { provider_type_id: string }) => x.provider_type_id),
+      })),
       bike_types: (bikeTypes.data ?? []).map((b) => ({
         ...b,
         location_ids: (bikeTypeLocations.data ?? []).filter((x) => x.bike_type_id === b.id).map((x) => x.location_id),
@@ -429,12 +455,43 @@ Deno.serve(async (req) => {
     const before = lesson.id ? await lessonSnapshot(lesson.id) : null;
     if (lesson.id && !before) return jsonError('Service not found', 404);
 
-    const { data: lessonId, error } = await supabase.rpc('save_lesson', {
+    let newCategory: { name: string; restricted: boolean; service_category_id: string } | null = null;
+    if (body.new_category) {
+      // A new category goes in the service category of the one it replaces:
+      // the page only offers categories of the service category it's in.
+      const name = String(body.new_category.name ?? '').trim();
+      if (!name) return jsonError('Name the new category.', 400);
+      const serviceCategoryId = String(body.new_category.service_category_id ?? '');
+      newCategory = { name, restricted: body.new_category.restricted === true, service_category_id: serviceCategoryId };
+    }
+
+    const { data: lessonId, error } = await supabase.rpc('save_service', {
       p_lesson: lesson,
       p_location_ids: Array.isArray(body.location_ids) ? body.location_ids : [],
       p_offerings: Array.isArray(body.offerings) ? body.offerings : [],
+      p_provider_ids: Array.isArray(body.provider_ids) ? body.provider_ids : null,
+      p_new_category: newCategory,
     });
-    if (error) return jsonError(error.message, 400);
+    if (error) {
+      return jsonError(error.message, error.code === '23505' ? 409 : error.code === 'P0002' ? 404 : 400);
+    }
+
+    if (newCategory) {
+      const { data: serviceCategory } = await supabase
+        .from('service_categories')
+        .select('name')
+        .eq('id', newCategory.service_category_id)
+        .maybeSingle();
+      await audit('lesson_categories', `Lesson category added: ${newCategory.name}`, {
+        changes: [
+          {
+            field: 'Category',
+            from: null,
+            to: `${serviceCategory?.name ?? ''} › ${newCategory.name}${newCategory.restricted ? ' (restricted)' : ''}`,
+          },
+        ],
+      });
+    }
 
     const after = await lessonSnapshot(lessonId);
     const changes = after ? diff(before, after) : [];
